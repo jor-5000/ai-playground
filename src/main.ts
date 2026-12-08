@@ -8,6 +8,9 @@ if (!canvas) throw new Error("Missing #game canvas");
 const ctx = canvas.getContext("2d");
 if (!ctx) throw new Error("2D canvas not supported");
 
+const buildEl = document.querySelector<HTMLElement>("#build");
+if (buildEl) buildEl.textContent = __BUILD_LABEL__;
+
 const MIN_TILES_VISIBLE = 14; // along the shorter screen axis
 let scale = 1;
 const cam: Camera = { x: 0, y: 0, w: 0, h: 0 };

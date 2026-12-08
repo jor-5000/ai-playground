@@ -7,10 +7,16 @@
   <style>
     html, body { margin: 0; height: 100%; background: rgb(34, 35, 35); overflow: hidden; }
     canvas { display: block; width: 100vw; height: 100vh; touch-action: none; image-rendering: pixelated; }
+    #build {
+      position: fixed; left: 4px; bottom: 4px;
+      color: #fff; font: 11px/1 ui-monospace, monospace; opacity: 0.8;
+      pointer-events: none; user-select: none;
+    }
   </style>
 </head>
 <body>
   <canvas id="game"></canvas>
+  <div id="build"></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
