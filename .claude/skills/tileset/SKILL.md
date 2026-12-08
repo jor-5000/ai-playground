@@ -22,6 +22,7 @@ image. Regenerate the image with `python3 .claude/skills/tileset/make_sheet.py`.
 | 17 | floor (blank) | `TILE_TYPES.floor` |
 | 1, 64, 65, 16, 50 | wall autotile: face, left cap, right cap, vertical line on left / right edge | `wallSprite()` in `src/tiles.ts` |
 | 36 | wooden door in frame | `TILE_TYPES.door` |
+| 92, 122 | chest closed / opened (122 is an open chest or bag — closest open-lid sprite in the sheet) | `TILE_TYPES.chest`, `chestOpen` |
 | 4 | player | `src/player.ts` |
 
 ## Catalog

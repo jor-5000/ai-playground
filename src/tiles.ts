@@ -30,6 +30,20 @@ export const TILE_TYPES = {
       level.set(x, y, "floor");
     },
   },
+
+  chest: {
+    solid: true,
+    sprite: 92,
+    interact(level, x, y) {
+      level.set(x, y, "chestOpen");
+    },
+  },
+
+  // An opened chest stays in place and keeps blocking movement.
+  chestOpen: {
+    solid: true,
+    sprite: 122,
+  },
 } satisfies Record<string, TileDef>;
 
 export type TileType = keyof typeof TILE_TYPES;
@@ -39,6 +53,7 @@ export const LEGEND: Record<string, TileType> = {
   ".": "floor",
   "#": "wall",
   "D": "door",
+  "C": "chest",
   "@": "floor", // player spawn
 };
 
