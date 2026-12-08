@@ -3,7 +3,7 @@ import { defineConfig } from "vite";
 // Minimal Node typing; avoids a @types/node dependency for one env var.
 declare const process: { env: Record<string, string | undefined> };
 
-// Build label shown in the bottom-left corner: "Build 0042, 26-12-08, 14-05".
+// Build label shown in the bottom-left corner: "Build 0042, 26-12-08, 14:05".
 // The number is the GitHub Actions run number (deploys); local builds show "local".
 // The time is when the build ran, in Central European time (CET, CEST in summer).
 function buildLabel(): string {
@@ -16,7 +16,7 @@ function buildLabel(): string {
   }).formatToParts(new Date());
   const get = (t: Intl.DateTimeFormatPartTypes): string =>
     parts.find((p) => p.type === t)?.value ?? "??";
-  return `Build ${num}, ${get("year")}-${get("month")}-${get("day")}, ${get("hour")}-${get("minute")}`;
+  return `Build ${num}, ${get("year")}-${get("month")}-${get("day")}, ${get("hour")}:${get("minute")}`;
 }
 
 // GitHub Pages serves the site from /ai-playground/, not the domain root.
