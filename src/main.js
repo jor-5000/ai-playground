@@ -1,0 +1,98 @@
+import { TILE, BG_COLOR, loadAssets } from "./assets.js";
+import { Level, LEVEL_1 } from "./level.js";
+import { Player } from "./player.js";
+import { initInput, moveVector, consumeInteract, pointerState } from "./input.js";
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const MIN_TILES_VISIBLE = 14; // along the shorter screen axis
+let scale = 1;
+const cam = { x: 0, y: 0, w: 0, h: 0 };
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.floor(innerWidth * dpr), h = Math.floor(innerHeight * dpr);
+  canvas.width = w;
+  canvas.height = h;
+  // Integer scale keeps pixels crisp.
+  scale = Math.max(1, Math.floor(Math.min(w, h) / (MIN_TILES_VISIBLE * TILE)));
+  cam.w = w / scale;
+  cam.h = h / scale;
+}
+
+const level = new Level(LEVEL_1);
+const player = new Player(level.spawn.x, level.spawn.y);
+
+function screenToWorld(sx, sy) {
+  const dpr = window.devicePixelRatio || 1;
+  return { x: (sx * dpr) / scale + cam.x, y: (sy * dpr) / scale + cam.y };
+}
+
+function update(dt) {
+  let move = moveVector();
+  const p = pointerState();
+
+  if (p.tapped) {
+    const w = screenToWorld(p.tapped.x, p.tapped.y);
+    const tx = Math.floor(w.x / TILE), ty = Math.floor(w.y / TILE);
+    if (level.interactable(tx, ty) && player.canReach(tx, ty)) level.interact(tx, ty);
+  }
+  if (p.down && move.x === 0 && move.y === 0) {
+    const w = screenToWorld(p.x, p.y);
+    const dx = w.x - player.cx, dy = w.y - player.cy;
+    const d = Math.hypot(dx, dy);
+    if (d > 2) move = { x: dx / d, y: dy / d };
+  }
+
+  player.update(dt, move, level);
+
+  if (consumeInteract()) {
+    const t = player.target(level);
+    if (t) level.interact(t.x, t.y);
+  }
+
+  // Camera follows the player, clamped to the level when it is larger than the view.
+  const lw = level.width * TILE, lh = level.height * TILE;
+  cam.x = lw <= cam.w ? (lw - cam.w) / 2 : Math.min(Math.max(player.cx - cam.w / 2, 0), lw - cam.w);
+  cam.y = lh <= cam.h ? (lh - cam.h) / 2 : Math.min(Math.max(player.cy - cam.h / 2, 0), lh - cam.h);
+}
+
+function draw() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = BG_COLOR;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingEnabled = false;
+  ctx.setTransform(scale, 0, 0, scale, -Math.round(cam.x * scale), -Math.round(cam.y * scale));
+
+  level.draw(ctx, cam);
+
+  // Highlight whatever the player would interact with.
+  const t = player.target(level);
+  if (t) {
+    ctx.strokeStyle = "rgba(255, 220, 120, 0.8)";
+    ctx.lineWidth = 1 / scale;
+    ctx.strokeRect(t.x * TILE + 0.5 / scale, t.y * TILE + 0.5 / scale, TILE - 1 / scale, TILE - 1 / scale);
+  }
+
+  player.draw(ctx);
+}
+
+let last = 0;
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 1 / 20); // clamp big gaps (tab switches)
+  last = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+
+async function start() {
+  await loadAssets();
+  resize();
+  addEventListener("resize", resize);
+  initInput(canvas);
+  requestAnimationFrame((now) => { last = now; frame(now); });
+}
+
+start();
