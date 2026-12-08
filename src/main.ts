@@ -1,20 +1,22 @@
-import { TILE, BG_COLOR, loadAssets } from "./assets.js";
-import { Level, LEVEL_1 } from "./level.js";
-import { Player } from "./player.js";
-import { initInput, moveVector, consumeInteract, pointerState } from "./input.js";
+import { TILE, BG_COLOR, loadAssets } from "./assets";
+import { Level, LEVEL_1, type Camera } from "./level";
+import { Player } from "./player";
+import { initInput, moveVector, consumeInteract, pointerState, type Vec2 } from "./input";
 
-const canvas = document.getElementById("game");
+const canvas = document.querySelector<HTMLCanvasElement>("#game");
+if (!canvas) throw new Error("Missing #game canvas");
 const ctx = canvas.getContext("2d");
+if (!ctx) throw new Error("2D canvas not supported");
 
 const MIN_TILES_VISIBLE = 14; // along the shorter screen axis
 let scale = 1;
-const cam = { x: 0, y: 0, w: 0, h: 0 };
+const cam: Camera = { x: 0, y: 0, w: 0, h: 0 };
 
-function resize() {
+function resize(): void {
   const dpr = window.devicePixelRatio || 1;
   const w = Math.floor(innerWidth * dpr), h = Math.floor(innerHeight * dpr);
-  canvas.width = w;
-  canvas.height = h;
+  canvas!.width = w;
+  canvas!.height = h;
   // Integer scale keeps pixels crisp.
   scale = Math.max(1, Math.floor(Math.min(w, h) / (MIN_TILES_VISIBLE * TILE)));
   cam.w = w / scale;
@@ -24,12 +26,12 @@ function resize() {
 const level = new Level(LEVEL_1);
 const player = new Player(level.spawn.x, level.spawn.y);
 
-function screenToWorld(sx, sy) {
+function screenToWorld(sx: number, sy: number): Vec2 {
   const dpr = window.devicePixelRatio || 1;
   return { x: (sx * dpr) / scale + cam.x, y: (sy * dpr) / scale + cam.y };
 }
 
-function update(dt) {
+function update(dt: number): void {
   let move = moveVector();
   const p = pointerState();
 
@@ -58,10 +60,10 @@ function update(dt) {
   cam.y = lh <= cam.h ? (lh - cam.h) / 2 : Math.min(Math.max(player.cy - cam.h / 2, 0), lh - cam.h);
 }
 
-function draw() {
+function draw(ctx: CanvasRenderingContext2D): void {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = BG_COLOR;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.imageSmoothingEnabled = false;
   ctx.setTransform(scale, 0, 0, scale, -Math.round(cam.x * scale), -Math.round(cam.y * scale));
 
@@ -79,20 +81,20 @@ function draw() {
 }
 
 let last = 0;
-function frame(now) {
+function frame(now: number): void {
   const dt = Math.min((now - last) / 1000, 1 / 20); // clamp big gaps (tab switches)
   last = now;
   update(dt);
-  draw();
+  draw(ctx!);
   requestAnimationFrame(frame);
 }
 
-async function start() {
+async function start(): Promise<void> {
   await loadAssets();
   resize();
   addEventListener("resize", resize);
-  initInput(canvas);
+  initInput(canvas!);
   requestAnimationFrame((now) => { last = now; frame(now); });
 }
 
-start();
+void start();

@@ -8,12 +8,22 @@ https://jor-5000.github.io/ai-playground/
 - **Interact (open doors):** E or Space, or tap the door when you're next to it
 
 ## Structure
-- `src/tiles.js` – tile types (solid / interactable) and the ASCII legend
-- `src/level.js` – level grid, rendering, and the starter layout
-- `src/player.js` – float-position movement with tile collision
-- `src/input.js`, `src/main.js` – input, camera, game loop
+- `src/tiles.ts` – tile types (solid / interactable) and the ASCII legend
+- `src/level.ts` – level grid, rendering, and the starter layout
+- `src/player.ts` – float-position movement with tile collision
+- `src/input.ts`, `src/main.ts` – input, camera, game loop
+- `public/` – static files copied as-is into the build (art assets)
 
-No build step: plain ES modules. To run locally, serve the folder (e.g. `python3 -m http.server`).
+## Development
+TypeScript + [Vite](https://vite.dev). Requires Node 22+.
+
+```bash
+npm install
+npm run dev        # local dev server with hot reload
+npm run build      # typecheck + production build into dist/
+```
+
+Every push to `main` builds and deploys to GitHub Pages via `.github/workflows/deploy.yml`.
 
 ## Assets
-[Micro Roguelike](https://kenney.nl/assets/micro-roguelike) by Kenney, CC0 – see `assets/kenney_micro-roguelike/License.txt`.
+[Micro Roguelike](https://kenney.nl/assets/micro-roguelike) by Kenney, CC0 – see `public/assets/kenney_micro-roguelike/License.txt`.

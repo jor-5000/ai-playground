@@ -1,8 +1,16 @@
-// Tile type registry. A level is a grid of these type keys.
-//   solid:    blocks movement
-//   sprite:   sheet index, or a function (level, x, y) => index for autotiling
-//   interact: optional (level, x, y) => void, called when the player uses the tile
+import type { SpriteId } from "./assets";
+import type { Level } from "./level";
 
+export interface TileDef {
+  /** Blocks movement. */
+  solid: boolean;
+  /** Fixed sprite, or a function of the tile's surroundings (autotiling). */
+  sprite: SpriteId | ((level: Level, x: number, y: number) => SpriteId);
+  /** Called when the player uses this tile. */
+  interact?: (level: Level, x: number, y: number) => void;
+}
+
+// Tile type registry. A level is a grid of these type keys.
 export const TILE_TYPES = {
   floor: {
     solid: false,
@@ -22,20 +30,21 @@ export const TILE_TYPES = {
       level.set(x, y, "floor");
     },
   },
-};
+} satisfies Record<string, TileDef>;
+
+export type TileType = keyof typeof TILE_TYPES;
 
 // Characters used in ASCII level layouts.
-export const LEGEND = {
+export const LEGEND: Record<string, TileType> = {
   ".": "floor",
   "#": "wall",
   "D": "door",
   "@": "floor", // player spawn
 };
 
-// Pick a wall sprite from its neighbours. Walls with no wall directly below
-// show their front face; walls with a wall below are drawn as the top edge.
-function wallSprite(level, x, y) {
-  const isWall = (dx, dy) => {
+// Pick a wall sprite from its neighbours.
+function wallSprite(level: Level, x: number, y: number): SpriteId {
+  const isWall = (dx: number, dy: number): boolean => {
     const t = level.get(x + dx, y + dy);
     return t === "wall" || t === "door";
   };

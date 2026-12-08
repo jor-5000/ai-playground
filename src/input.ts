@@ -2,11 +2,22 @@
 // Pointer (mouse / touch): hold to walk toward the pointer; tap a reachable
 // interactable tile to use it.
 
-const keys = new Set();
-let interactQueued = false;
-const pointer = { down: false, x: 0, y: 0, tapped: null };
+export interface Vec2 { x: number; y: number }
 
-export function initInput(canvas) {
+export interface PointerState {
+  down: boolean;
+  /** Current position, screen (CSS) pixels. */
+  x: number;
+  y: number;
+  /** Where a press started; reported once per press. */
+  tapped: Vec2 | null;
+}
+
+const keys = new Set<string>();
+let interactQueued = false;
+const pointer: PointerState = { down: false, x: 0, y: 0, tapped: null };
+
+export function initInput(canvas: HTMLCanvasElement): void {
   addEventListener("keydown", (e) => {
     if (e.code === "KeyE" || e.code === "Space") {
       if (!e.repeat) interactQueued = true;
@@ -29,26 +40,28 @@ export function initInput(canvas) {
     pointer.x = e.clientX;
     pointer.y = e.clientY;
   });
-  const up = () => { pointer.down = false; };
+  const up = (): void => { pointer.down = false; };
   canvas.addEventListener("pointerup", up);
   canvas.addEventListener("pointercancel", up);
 }
 
-export function moveVector() {
-  const x = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0);
-  const y = (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) - (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0);
-  return { x, y };
+const held = (...codes: string[]): number => (codes.some((c) => keys.has(c)) ? 1 : 0);
+
+export function moveVector(): Vec2 {
+  return {
+    x: held("KeyD", "ArrowRight") - held("KeyA", "ArrowLeft"),
+    y: held("KeyS", "ArrowDown") - held("KeyW", "ArrowUp"),
+  };
 }
 
-export function consumeInteract() {
+export function consumeInteract(): boolean {
   const v = interactQueued;
   interactQueued = false;
   return v;
 }
 
-// Screen-space pointer state; `tapped` is returned once per press.
-export function pointerState() {
-  const tapped = pointer.tapped;
+export function pointerState(): PointerState {
+  const state = { ...pointer };
   pointer.tapped = null;
-  return { down: pointer.down, x: pointer.x, y: pointer.y, tapped };
+  return state;
 }

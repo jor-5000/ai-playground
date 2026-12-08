@@ -5,13 +5,16 @@
 
 export const TILE = 8; // source tile size in pixels
 const SHEET_COLS = 16;
-const SHEET_URL = "assets/kenney_micro-roguelike/Tilemap/colored_tilemap_packed.png";
+const SHEET_URL = `${import.meta.env.BASE_URL}assets/kenney_micro-roguelike/Tilemap/colored_tilemap_packed.png`;
 export const BG_COLOR = "rgb(34, 35, 35)";
-const KEY = [34, 35, 35];
+const KEY: readonly [number, number, number] = [34, 35, 35];
 
-let sheet = null;
+/** Index into the 16x10 tilesheet. */
+export type SpriteId = number;
 
-export async function loadAssets() {
+let sheet: HTMLCanvasElement | null = null;
+
+export async function loadAssets(): Promise<void> {
   const img = new Image();
   img.src = SHEET_URL;
   await img.decode();
@@ -20,6 +23,7 @@ export async function loadAssets() {
   c.width = img.width;
   c.height = img.height;
   const ctx = c.getContext("2d");
+  if (!ctx) throw new Error("2D canvas not supported");
   ctx.drawImage(img, 0, 0);
   const data = ctx.getImageData(0, 0, c.width, c.height);
   const px = data.data;
@@ -30,8 +34,9 @@ export async function loadAssets() {
   sheet = c;
 }
 
-// Draw sprite `id` (index into the 16x10 sheet) at integer world position.
-export function drawSprite(ctx, id, x, y, flipX = false) {
+/** Draw a sprite at an integer world position. */
+export function drawSprite(ctx: CanvasRenderingContext2D, id: SpriteId, x: number, y: number, flipX = false): void {
+  if (!sheet) throw new Error("drawSprite called before loadAssets");
   const sx = (id % SHEET_COLS) * TILE;
   const sy = Math.floor(id / SHEET_COLS) * TILE;
   if (flipX) {
