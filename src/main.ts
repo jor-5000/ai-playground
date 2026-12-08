@@ -31,6 +31,23 @@ function screenToWorld(sx: number, sy: number): Vec2 {
   return { x: (sx * dpr) / scale + cam.x, y: (sy * dpr) / scale + cam.y };
 }
 
+/** Centre of a world tile, in screen (CSS) pixels. */
+function tileToScreen(tx: number, ty: number): Vec2 {
+  const dpr = window.devicePixelRatio || 1;
+  return {
+    x: (((tx + 0.5) * TILE - cam.x) * scale) / dpr,
+    y: (((ty + 0.5) * TILE - cam.y) * scale) / dpr,
+  };
+}
+
+// Debug handle for the console and automated checks (.claude/skills/verify-game).
+declare global {
+  interface Window {
+    __game?: { level: Level; player: Player; tileToScreen: typeof tileToScreen };
+  }
+}
+window.__game = { level, player, tileToScreen };
+
 function update(dt: number): void {
   let move = moveVector();
   const p = pointerState();
