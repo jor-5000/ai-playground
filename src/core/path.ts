@@ -40,6 +40,7 @@ function octile(a: Pos, b: Pos): number {
  * Cheapest path from `from` to `to` (A*, 8 directions). Returns the steps after `from`,
  * ending at `to`; `[]` when already there; null when unreachable.
  * `blocked` marks extra impassable tiles (e.g. other units); it is never asked about `from`.
+ * `penalty` adds cost for entering a tile that is passable but best avoided.
  * Deterministic: ties break on estimate to goal, then discovery order.
  */
 export function findPath(
@@ -47,6 +48,7 @@ export function findPath(
   from: Pos,
   to: Pos,
   blocked: (p: Pos) => boolean = () => false,
+  penalty: (p: Pos) => number = () => 0,
 ): Pos[] | null {
   if (from.x === to.x && from.y === to.y) return [];
   if (!isWalkable(map, to) || blocked(to)) return null;
@@ -88,7 +90,7 @@ export function findPath(
       if (!canStep(map, cp, np)) continue;
       const ni = idx(np);
       if (closed[ni] || blocked(np)) continue;
-      const ng = g[cur.i]! + stepCost(cp, np);
+      const ng = g[cur.i]! + stepCost(cp, np) + penalty(np);
       if (ng < g[ni]!) {
         g[ni] = ng;
         cameFrom[ni] = cur.i;

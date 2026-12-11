@@ -42,6 +42,21 @@ describe("travelTo / advance", () => {
     expect(s.route).toEqual([]);
   });
 
+  it("in the open, the leader walks around the companion instead of through him", () => {
+    const s0 = scenario([
+      ".....",
+      "..1..",
+      "..2..",
+      ".....",
+      ".....",
+    ]);
+    const first = apply(s0, { type: "travelTo", to: { x: 2, y: 4 } }).route[0]!;
+    expect(first).not.toEqual({ x: 2, y: 2 });
+    const s = walk(s0, { x: 2, y: 4 });
+    expect(pos(s, "lead")).toEqual({ x: 2, y: 4 });
+    expect(pos(s, "comp")).toEqual({ x: 2, y: 3 });
+  });
+
   it("ignores clicks on unreachable tiles", () => {
     const s = scenario(["12#."]);
     expect(apply(s, { type: "travelTo", to: { x: 3, y: 0 } })).toBe(s);
@@ -54,8 +69,24 @@ describe("travelTo / advance", () => {
       "#..321#",
       "#######",
     ], 3);
-    const s = walk(s0, { x: 1, y: 1 });
+    let s = walk(s0, { x: 1, y: 1 });
     expect(pos(s, "lead")).toEqual({ x: 1, y: 1 });
+    // ...and walking on, the line re-forms behind the leader.
+    s = walk(s, { x: 5, y: 1 });
+    expect([pos(s, "lead"), ...s.party.slice(1).map((id) => pos(s, id))].map((p) => p.x)).toEqual([5, 4, 3]);
+  });
+
+  it("a follower still next to the leader doesn't step backwards when the leader turns", () => {
+    const s0 = scenario([
+      ".....",
+      "..1..",
+      "..2..",
+      ".....",
+      ".....",
+    ]);
+    // Leader's first step goes around the companion; the companion stays next to it.
+    const s1 = apply(apply(s0, { type: "travelTo", to: { x: 2, y: 4 } }), { type: "advance" });
+    expect(pos(s1, "comp")).toEqual({ x: 2, y: 2 });
   });
 
   it("routes around hostile units and never steps onto them", () => {

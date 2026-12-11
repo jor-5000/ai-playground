@@ -1,13 +1,9 @@
 import { apply, planRoute, type Action } from "./core/actions";
 import { samePos, type Pos } from "./core/grid";
-import { stepCost } from "./core/path";
 import { leader, type GameState } from "./core/state";
-import { View, type Preview } from "./render/view";
+import { View, walkDuration, type Preview } from "./render/view";
 import { DEFAULT_SCENARIO, findScenario } from "./scenarios";
 import { buildState } from "./scenarios/types";
-
-// Presentation timing, not rules: how long one step of walking takes on screen.
-const MS_PER_STEP_COST = 100; // straight step 200 ms, diagonal 300 ms
 
 const canvas = document.querySelector<HTMLCanvasElement>("#game");
 if (!canvas) throw new Error("Missing #game canvas");
@@ -35,10 +31,9 @@ function dispatch(action: Action, now = performance.now()): void {
   state = apply(state, action);
   if (state === before) return;
   log.push(action);
-  const lb = leader(before).pos, la = leader(state).pos;
-  const duration = samePos(lb, la) ? MS_PER_STEP_COST * 2 : stepCost(lb, la) * MS_PER_STEP_COST;
-  view.sync(state, now, () => duration);
-  if (action.type === "advance") nextStepAt = now + duration;
+  view.sync(state, now);
+  // The leader's next step starts when this one ends on screen.
+  if (action.type === "advance") nextStepAt = now + walkDuration(leader(before).pos, leader(state).pos);
 }
 
 function updatePreview(): void {

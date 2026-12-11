@@ -1,6 +1,6 @@
 import { isAdjacent, samePos, type Pos } from "./grid";
 import { canStep, findPath } from "./path";
-import { blockedForParty, leader, unitById, type GameState, type Unit } from "./state";
+import { blockedForParty, leader, unitAt, unitById, type GameState, type Unit } from "./state";
 
 /**
  * Everything that can change the game. The action log plus the starting state
@@ -21,9 +21,23 @@ export function apply(state: GameState, action: Action): GameState {
   }
 }
 
+// Extra path cost for walking through a follower: about three steps' worth, so the leader
+// goes around the party in the open and only swaps places where there's no room (corridors).
+const THROUGH_FOLLOWER_PENALTY = 6;
+
 /** The leader's route to `to`, or null when it can't be reached. */
 export function planRoute(state: GameState, to: Pos): Pos[] | null {
-  return findPath(state.map, leader(state).pos, to, (p) => blockedForParty(state, p));
+  const lead = leader(state);
+  return findPath(
+    state.map,
+    lead.pos,
+    to,
+    (p) => blockedForParty(state, p),
+    (p) => {
+      const u = unitAt(state, p);
+      return u !== undefined && u.faction === "party" && u.id !== lead.id ? THROUGH_FOLLOWER_PENALTY : 0;
+    },
+  );
 }
 
 function travelTo(state: GameState, to: Pos): GameState {
@@ -50,35 +64,39 @@ function advance(state: GameState): GameState {
   const rest = route.slice(1);
   return {
     ...state,
-    units: moveParty(state, next),
+    ...moveParty(state, next),
     route: rest,
     destination: rest.length === 0 ? null : state.destination,
   };
 }
 
 /**
- * Moves the leader to `next` and each follower after the unit ahead of it.
+ * Moves the leader to `next` and lets each follower trail the unit ahead of it.
  *
- * - A follower steps into the tile its predecessor just left when that tile is adjacent;
- *   otherwise it takes one step towards it, and waits if the way is blocked.
- * - If the leader steps onto a follower (walking back through the line), they swap places,
- *   so units never overlap.
+ * - A follower that is still next to the unit ahead stays put (no stepping backwards
+ *   when the leader turns or walks around it).
+ * - Otherwise it steps into the tile the unit ahead just left, or, when that isn't
+ *   possible, one step towards that unit; it waits if the way is blocked.
+ * - If the leader steps onto a follower (walking back through the line where there's no
+ *   room to go around), they swap places and that follower becomes first in line, so
+ *   units never overlap and the line re-forms behind the leader.
  */
-function moveParty(state: GameState, next: Pos): Unit[] {
-  const ids = state.party;
+function moveParty(state: GameState, next: Pos): { units: Unit[]; party: string[] } {
   const oldPos = new Map<string, Pos>();
-  for (const id of ids) {
+  for (const id of state.party) {
     const u = unitById(state, id);
     if (u) oldPos.set(id, u.pos);
   }
-  const newPos = new Map<string, Pos>();
-  const leaderId = ids[0]!;
+  const leaderId = state.party[0]!;
   const leaderOld = oldPos.get(leaderId)!;
-  newPos.set(leaderId, next);
+  const newPos = new Map<string, Pos>([[leaderId, next]]);
 
-  // Walking back through the line: the follower standing on `next` swaps with the leader.
+  let ids = state.party;
   const swapped = ids.slice(1).find((id) => samePos(oldPos.get(id)!, next));
-  if (swapped !== undefined) newPos.set(swapped, leaderOld);
+  if (swapped !== undefined) {
+    newPos.set(swapped, leaderOld);
+    ids = [leaderId, swapped, ...ids.slice(1).filter((id) => id !== swapped)];
+  }
 
   const occupied = (p: Pos, self: string): boolean => {
     for (const id of ids) {
@@ -93,22 +111,25 @@ function moveParty(state: GameState, next: Pos): Unit[] {
     const id = ids[i]!;
     if (newPos.has(id)) continue; // already placed by the swap
     const here = oldPos.get(id)!;
-    const target = oldPos.get(ids[i - 1]!)!;
+    const aheadId = ids[i - 1]!;
+    const ahead = newPos.get(aheadId)!;
+    const trail = oldPos.get(aheadId)!;
     let to = here;
-    if (samePos(target, here)) {
+    if (isAdjacent(here, ahead)) {
       to = here;
-    } else if (isAdjacent(here, target) && canStep(state.map, here, target)) {
-      if (!occupied(target, id)) to = target;
+    } else if (isAdjacent(here, trail) && canStep(state.map, here, trail) && !occupied(trail, id)) {
+      to = trail;
     } else {
-      const path = findPath(state.map, here, target, (p) => occupied(p, id) && !samePos(p, target));
+      const path = findPath(state.map, here, ahead, (p) => occupied(p, id) && !samePos(p, ahead));
       const step = path?.[0];
-      if (step !== undefined && !occupied(step, id)) to = step;
+      if (step !== undefined && !samePos(step, ahead) && !occupied(step, id)) to = step;
     }
     newPos.set(id, to);
   }
 
-  return state.units.map((u) => {
+  const units = state.units.map((u) => {
     const p = newPos.get(u.id);
     return p === undefined || samePos(p, u.pos) ? u : { ...u, pos: p };
   });
+  return { units, party: [...ids] };
 }

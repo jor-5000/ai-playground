@@ -22,6 +22,14 @@ const COLORS = {
   unreachable: "#ff5a5a",
 } as const;
 
+/** Walking speed on screen, the same for every unit: ms per tile of distance. */
+export const WALK_MS_PER_TILE = 200;
+
+/** How long walking from a to b takes on screen (straight-line distance, constant speed). */
+export function walkDuration(a: Pos, b: Pos): number {
+  return Math.hypot(b.x - a.x, b.y - a.y) * WALK_MS_PER_TILE;
+}
+
 const MIN_TILE = 24; // CSS px; below this, the camera scrolls instead of shrinking
 const MAX_TILE = 56;
 
@@ -65,14 +73,16 @@ export class View {
   }
 
   /**
-   * Notes unit moves so they animate. Call after every state change;
-   * `duration(unit)` is how long the move to its new tile should take, in ms.
+   * Notes unit moves so they animate. Call after every state change. Each unit walks from
+   * where it is drawn now to its new tile at the same constant speed, so a follower that is
+   * mid-step simply carries on instead of jumping.
    */
-  sync(state: GameState, now: number, duration: (u: Unit) => number): void {
+  sync(state: GameState, now: number): void {
     for (const u of state.units) {
       const prev = this.shown.get(u.id);
       if (prev && (prev.x !== u.pos.x || prev.y !== u.pos.y)) {
-        this.anims.set(u.id, { from: this.displayPos(u, now), to: u.pos, start: now, duration: duration(u) });
+        const from = this.displayPos(u, now);
+        this.anims.set(u.id, { from, to: u.pos, start: now, duration: walkDuration(from, u.pos) });
       }
       this.shown.set(u.id, u.pos);
     }
@@ -97,7 +107,7 @@ export class View {
 
   draw(state: GameState, now: number, preview: Preview): void {
     this.layout(state, now);
-    const { ctx, tile: t } = this;
+    const { ctx } = this;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.fillStyle = COLORS.background;
     ctx.fillRect(0, 0, this.cssW, this.cssH);
@@ -108,16 +118,10 @@ export class View {
     // Remaining route while walking.
     if (state.route.length > 0) this.drawPath(state.route, 0.35);
 
-    // Hover preview.
+    // Hover preview: the path as dots, or a red dot where the party can't go.
     if (preview.hover) {
-      if (preview.path === null) {
-        this.drawUnreachable(preview.hover);
-      } else if (preview.path.length > 0) {
-        this.drawPath(preview.path, 0.9);
-        ctx.strokeStyle = COLORS.path;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(preview.hover.x * t + 2, preview.hover.y * t + 2, t - 4, t - 4);
-      }
+      if (preview.path === null) this.drawDot(preview.hover, COLORS.unreachable, 1);
+      else this.drawPath(preview.path, 0.9);
     }
 
     const leadId = state.party[0];
@@ -177,27 +181,17 @@ export class View {
   }
 
   private drawPath(path: readonly Pos[], alpha: number): void {
-    const { ctx, tile: t } = this;
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = COLORS.path;
-    for (const p of path) {
-      ctx.beginPath();
-      ctx.arc((p.x + 0.5) * t, (p.y + 0.5) * t, Math.max(2, t * 0.09), 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
+    for (const p of path) this.drawDot(p, COLORS.path, alpha);
   }
 
-  private drawUnreachable(p: Pos): void {
+  private drawDot(p: Pos, color: string, alpha: number): void {
     const { ctx, tile: t } = this;
-    const a = t * 0.3;
-    const cx = (p.x + 0.5) * t, cy = (p.y + 0.5) * t;
-    ctx.strokeStyle = COLORS.unreachable;
-    ctx.lineWidth = 2;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.moveTo(cx - a, cy - a); ctx.lineTo(cx + a, cy + a);
-    ctx.moveTo(cx + a, cy - a); ctx.lineTo(cx - a, cy + a);
-    ctx.stroke();
+    ctx.arc((p.x + 0.5) * t, (p.y + 0.5) * t, Math.max(2, t * 0.09), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
   }
 
   private drawUnit(u: Unit, at: Pos, isLeader: boolean): void {
