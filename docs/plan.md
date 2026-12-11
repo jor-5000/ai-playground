@@ -37,9 +37,11 @@ in a line, never overlapping.
 
 ### Step 2: combat turns
 
-- [ ] Combat starts when a dog has line of sight to the party.
-- [ ] Turns by side; AP per unit; moves cost AP (diagonals more); path and AP cost previewed.
-- [ ] Stub enemy turn: dogs walk towards the party.
+- [x] Combat starts when a dog has line of sight to the party (walls block sight, low
+      obstacles don't; 8-tile range, placeholder).
+- [x] Turns by side, party first; 10 AP per unit (placeholder); moves cost AP (2 straight,
+      3 diagonal); path, AP cost and reachable tiles previewed; AP pips and a HUD with End turn.
+- [x] Stub enemy turn: dogs walk towards the nearest party member, one at a time, animated.
 
 **Done when:** exploring switches into combat, and you can spend AP moving each unit and end
 the turn.

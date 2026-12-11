@@ -38,13 +38,16 @@ Build order and progress: `docs/plan.md`.
 
 - `src/core/`: the rules, as a **pure core**. `GameState` (`state.ts`) is plain
   JSON-serialisable data; every change goes through `apply(state, action)` in
-  `actions.ts`. No randomness, clock, DOM or drawing in here. Real-time walking is a
-  stream of `advance` actions dispatched by the game loop.
-- `src/render/view.ts`: the only code that knows screen coordinates (drawing, camera,
-  pointer → tile). Flat top-down, solid-colour placeholders.
+  `actions.ts`, which lists every action. No randomness, clock, DOM or drawing in here.
+  Exploring is `explore.ts` (real-time walking is a stream of `advance` actions the game
+  loop dispatches); turn-based fights are `combat.ts`. Placeholder numbers live in `rules.ts`.
+- `src/render/`: the only code that knows screen coordinates. `view.ts` draws the canvas
+  (camera, pointer → tile, animations); `hud.ts` is the DOM overlay for combat. Flat
+  top-down, solid-colour placeholders.
 - `src/scenarios/`: test scenarios as typed data (ASCII layout + units), loaded by
   `?scenario=<id>`.
-- `src/main.ts`: game loop, input, `window.__game` debug handle.
+- `src/main.ts`: game loop, input (and the input-only combat selection), paces the enemy
+  turn, `window.__game` debug handle.
 - Unit tests sit next to the code (`*.test.ts`, Vitest). Numbers that stand in for
   parked design decisions are marked `PLACEHOLDER`.
 

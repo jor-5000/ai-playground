@@ -47,7 +47,11 @@ Semicolon-separated, run in order:
 - `__game.log`: every action applied so far.
 - `__game.replay(log)`: re-applies a log to the starting state. Determinism check:
   `JSON.stringify(__game.replay(__game.log)) === JSON.stringify(__game.state)` must be `true`.
-- `__game.dispatch(action)`: apply an action directly.
+- `__game.dispatch(action)`: apply an action directly (all actions: `src/core/actions.ts`).
+- `__game.selected`: the party unit selected for commands in combat.
+- In combat: `tile:X:Y` on a party unit selects it, on a floor tile moves the selected unit;
+  `press:Space` ends the turn. The enemy turn plays out over a few seconds; wait it out
+  (`__game.state.combat.side` is back to `"party"` when it's done).
 - `__game.drawn()`: where each unit is drawn right now. Mid-walk the moving units must
   show fractional tiles (e.g. `y: 4.55`); whole numbers mid-walk mean animation broke
   and units are jumping tile to tile. Screenshots can't tell these apart.

@@ -5,6 +5,7 @@
 
 import type { Pos } from "../core/grid";
 import { tileAt } from "../core/map";
+import { MAX_AP } from "../core/rules";
 import { leader, type GameState, type Unit } from "../core/state";
 
 const COLORS = {
@@ -20,6 +21,12 @@ const COLORS = {
   leaderRing: "#ffffff",
   path: "#ffd479",
   unreachable: "#ff5a5a",
+  reach: "rgba(78, 161, 255, 0.16)",
+  selected: "#ffd479",
+  apFull: "#ffd479",
+  apEmpty: "rgba(255, 255, 255, 0.18)",
+  costText: "#ffd479",
+  costShadow: "rgba(0, 0, 0, 0.8)",
 } as const;
 
 /** Walking speed on screen, the same for every unit: ms per tile of distance. */
@@ -33,9 +40,9 @@ export function walkDuration(a: Pos, b: Pos): number {
 const MIN_TILE = 24; // CSS px; below this, the camera scrolls instead of shrinking
 const MAX_TILE = 56;
 
+/** A walk along a polyline of tile positions at constant speed. */
 interface Anim {
-  readonly from: Pos; // tile coordinates, may be fractional mid-animation
-  readonly to: Pos;
+  readonly points: readonly Pos[]; // first is where the walk starts (may be fractional)
   readonly start: number;
   readonly duration: number;
 }
@@ -43,8 +50,25 @@ interface Anim {
 export interface Preview {
   /** Hovered tile, if any. */
   readonly hover: Pos | null;
-  /** Path the party would walk to `hover`; null when unreachable. */
+  /** Path to `hover` (party route, or the selected unit's path in combat); null when unreachable. */
   readonly path: readonly Pos[] | null;
+  /** Combat only: what that path costs in AP, and whether the selected unit can afford it. */
+  readonly cost: number | null;
+  readonly affordable: boolean;
+  /** Combat only: the selected unit, and the tiles it can still reach this turn. */
+  readonly selected: string | null;
+  readonly reach: readonly Pos[];
+}
+
+export const NO_PREVIEW: Preview = { hover: null, path: null, cost: null, affordable: false, selected: null, reach: [] };
+
+function polylineLength(points: readonly Pos[]): number {
+  let len = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!, b = points[i]!;
+    len += Math.hypot(b.x - a.x, b.y - a.y);
+  }
+  return len;
 }
 
 export class View {
@@ -75,19 +99,32 @@ export class View {
   /**
    * Notes unit moves so they animate. Call after every state change. Each unit walks from
    * where it is drawn now to its new tile at the same constant speed, so a follower that is
-   * mid-step simply carries on instead of jumping.
+   * mid-step simply carries on instead of jumping. `paths` gives the tiles a unit walked
+   * through (ending on its new tile), so a multi-tile move follows the path instead of
+   * gliding through walls.
    */
-  sync(state: GameState, now: number): void {
+  sync(state: GameState, now: number, paths?: ReadonlyMap<string, readonly Pos[]>): void {
     for (const u of state.units) {
       const prev = this.shown.get(u.id);
       if (prev && (prev.x !== u.pos.x || prev.y !== u.pos.y)) {
         // Start from where the unit is drawn: mid-step if it is still animating, otherwise the
         // tile it was last drawn on (never its new tile, or there'd be nothing to animate).
         const from = this.anims.has(u.id) ? this.displayPos(u, now) : prev;
-        this.anims.set(u.id, { from, to: u.pos, start: now, duration: walkDuration(from, u.pos) });
+        const path = paths?.get(u.id);
+        const last = path?.[path.length - 1];
+        const via = path && last && last.x === u.pos.x && last.y === u.pos.y ? path : [u.pos];
+        const points = [from, ...via];
+        this.anims.set(u.id, { points, start: now, duration: polylineLength(points) * WALK_MS_PER_TILE });
       }
       this.shown.set(u.id, u.pos);
     }
+  }
+
+  /** When every running animation will have finished. */
+  animationsEnd(): number {
+    let end = 0;
+    for (const a of this.anims.values()) end = Math.max(end, a.start + a.duration);
+    return end;
   }
 
   /** Where a unit is drawn right now, in (possibly fractional) tile coordinates. */
@@ -121,18 +158,39 @@ export class View {
     ctx.translate(this.camX, this.camY);
 
     this.drawMap(state);
+    const t = this.tile;
+
+    // Combat: tint the tiles the selected unit can still reach this turn.
+    if (preview.reach.length > 0) {
+      ctx.fillStyle = COLORS.reach;
+      for (const p of preview.reach) ctx.fillRect(p.x * t, p.y * t, t, t);
+    }
 
     // Remaining route while walking.
-    if (state.route.length > 0) this.drawPath(state.route, 0.35);
+    if (state.route.length > 0) this.drawPath(state.route, 0.35, COLORS.path);
 
-    // Hover preview: the path as dots, or a red dot where the party can't go.
+    // Hover preview: the path as dots (red when it costs more AP than the unit has),
+    // or a red dot where it can't go at all.
     if (preview.hover) {
-      if (preview.path === null) this.drawDot(preview.hover, COLORS.unreachable, 1);
-      else this.drawPath(preview.path, 0.9);
+      if (preview.path === null) {
+        this.drawDot(preview.hover, COLORS.unreachable, 1);
+      } else {
+        const tooFar = preview.cost !== null && !preview.affordable;
+        this.drawPath(preview.path, 0.9, tooFar ? COLORS.unreachable : COLORS.path);
+      }
     }
 
     const leadId = state.party[0];
-    for (const u of state.units) this.drawUnit(u, this.displayPos(u, now), u.id === leadId);
+    for (const u of state.units) {
+      const at = this.displayPos(u, now);
+      this.drawUnit(u, at, u.id === leadId, u.id === preview.selected);
+      if (state.combat && u.faction === "party") this.drawAp(at, state.combat.ap[u.id] ?? 0);
+    }
+
+    // AP cost label over the hovered tile.
+    if (preview.hover && preview.path && preview.path.length > 0 && preview.cost !== null) {
+      this.drawLabel(preview.hover, `${preview.cost} AP`, preview.affordable ? COLORS.costText : COLORS.unreachable);
+    }
   }
 
   // Fit the map when it fits; otherwise follow the leader.
@@ -151,12 +209,24 @@ export class View {
   private displayPos(u: Unit, now: number): Pos {
     const a = this.anims.get(u.id);
     if (!a) return u.pos;
-    const k = a.duration <= 0 ? 1 : Math.min(1, (now - a.start) / a.duration);
-    if (k >= 1) {
+    const end = a.points[a.points.length - 1]!;
+    const elapsed = now - a.start;
+    if (a.duration <= 0 || elapsed >= a.duration) {
       this.anims.delete(u.id);
-      return a.to;
+      return end;
     }
-    return { x: a.from.x + (a.to.x - a.from.x) * k, y: a.from.y + (a.to.y - a.from.y) * k };
+    // Walk the polyline at constant speed.
+    let dist = Math.max(0, elapsed) / WALK_MS_PER_TILE;
+    for (let i = 1; i < a.points.length; i++) {
+      const p = a.points[i - 1]!, q = a.points[i]!;
+      const seg = Math.hypot(q.x - p.x, q.y - p.y);
+      if (dist <= seg) {
+        const k = seg === 0 ? 1 : dist / seg;
+        return { x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k };
+      }
+      dist -= seg;
+    }
+    return end;
   }
 
   private drawMap(state: GameState): void {
@@ -187,8 +257,42 @@ export class View {
     }
   }
 
-  private drawPath(path: readonly Pos[], alpha: number): void {
-    for (const p of path) this.drawDot(p, COLORS.path, alpha);
+  private drawPath(path: readonly Pos[], alpha: number, color: string): void {
+    for (const p of path) this.drawDot(p, color, alpha);
+  }
+
+  /** AP left as a row of pips under a party unit (one pip per straight step). */
+  private drawAp(at: Pos, ap: number): void {
+    const { ctx, tile: t } = this;
+    const pips = Math.ceil(MAX_AP / 2);
+    const full = Math.floor(ap / 2);
+    const half = ap % 2 === 1;
+    const size = Math.max(3, Math.round(t * 0.11));
+    const gap = Math.max(1, Math.round(size * 0.4));
+    const width = pips * size + (pips - 1) * gap;
+    const x0 = (at.x + 0.5) * t - width / 2;
+    const y0 = (at.y + 1) * t - size - 1;
+    for (let i = 0; i < pips; i++) {
+      const x = x0 + i * (size + gap);
+      ctx.fillStyle = COLORS.apEmpty;
+      ctx.fillRect(x, y0, size, size);
+      if (i < full || (i === full && half)) {
+        ctx.fillStyle = COLORS.apFull;
+        ctx.fillRect(x, y0, i < full ? size : size / 2, size);
+      }
+    }
+  }
+
+  private drawLabel(p: Pos, text: string, color: string): void {
+    const { ctx, tile: t } = this;
+    ctx.font = `bold ${Math.round(t * 0.36)}px ui-sans-serif, system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
+    const x = (p.x + 0.5) * t, y = p.y * t - 2;
+    ctx.fillStyle = COLORS.costShadow;
+    ctx.fillText(text, x + 1, y + 1);
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y);
   }
 
   private drawDot(p: Pos, color: string, alpha: number): void {
@@ -201,7 +305,7 @@ export class View {
     ctx.globalAlpha = 1;
   }
 
-  private drawUnit(u: Unit, at: Pos, isLeader: boolean): void {
+  private drawUnit(u: Unit, at: Pos, isLeader: boolean, isSelected: boolean): void {
     const { ctx, tile: t } = this;
     const cx = (at.x + 0.5) * t, cy = (at.y + 0.5) * t;
     ctx.fillStyle = u.faction === "party" ? COLORS.party : COLORS.hostile;
@@ -217,6 +321,13 @@ export class View {
     if (isLeader) {
       ctx.strokeStyle = COLORS.leaderRing;
       ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    if (isSelected) {
+      ctx.strokeStyle = COLORS.selected;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, t * 0.46, 0, Math.PI * 2);
       ctx.stroke();
     }
     ctx.fillStyle = COLORS.label;

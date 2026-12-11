@@ -58,5 +58,6 @@ export function buildState(def: ScenarioDef): GameState {
     party: def.units.filter((u) => u.faction === "party").map((u) => u.id),
     destination: null,
     route: [],
+    combat: null,
   };
 }

@@ -109,3 +109,42 @@ export function findPath(
   }
   return path.reverse();
 }
+
+/**
+ * Every tile reachable from `from` for at most `budget` movement cost, with the cost to
+ * reach it (Dijkstra). `from` itself is not included. Deterministic order.
+ */
+export function reachable(
+  map: GridMap,
+  from: Pos,
+  budget: number,
+  blocked: (p: Pos) => boolean = () => false,
+): { pos: Pos; cost: number }[] {
+  const w = map.width;
+  const best = new Map<number, number>([[from.y * w + from.x, 0]]);
+  let frontier: Pos[] = [from];
+  // Costs are small integers: relax in rounds until nothing improves.
+  while (frontier.length > 0) {
+    const next: Pos[] = [];
+    for (const cp of frontier) {
+      const c = best.get(cp.y * w + cp.x)!;
+      for (const d of DIRS) {
+        const np: Pos = { x: cp.x + d.x, y: cp.y + d.y };
+        if (!canStep(map, cp, np) || blocked(np)) continue;
+        const nc = c + stepCost(cp, np);
+        const ni = np.y * w + np.x;
+        if (nc > budget || nc >= (best.get(ni) ?? Infinity)) continue;
+        best.set(ni, nc);
+        next.push(np);
+      }
+    }
+    frontier = next;
+  }
+  const out: { pos: Pos; cost: number }[] = [];
+  for (const [i, cost] of best) {
+    const pos = { x: i % w, y: Math.floor(i / w) };
+    if (pos.x === from.x && pos.y === from.y) continue;
+    out.push({ pos, cost });
+  }
+  return out.sort((a, b) => a.pos.y - b.pos.y || a.pos.x - b.pos.x);
+}

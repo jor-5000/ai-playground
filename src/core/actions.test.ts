@@ -89,14 +89,15 @@ describe("travelTo / advance", () => {
     expect(pos(s1, "comp")).toEqual({ x: 2, y: 2 });
   });
 
-  it("routes around hostile units and never steps onto them", () => {
-    const s = walk(scenario([
+  it("plans routes around hostile units, never onto them", () => {
+    const s0 = scenario([
       ".....",
       "21.d.",
       ".....",
-    ], 2, true), { x: 4, y: 1 });
-    expect(pos(s, "lead")).toEqual({ x: 4, y: 1 });
-    expect(pos(s, "dog")).toEqual({ x: 3, y: 1 });
+    ], 2, true);
+    const route = apply(s0, { type: "travelTo", to: { x: 4, y: 1 } }).route;
+    expect(route[route.length - 1]).toEqual({ x: 4, y: 1 });
+    expect(route.some((p) => p.x === 3 && p.y === 1)).toBe(false);
   });
 
   it("a stray follower walks back towards the line", () => {
