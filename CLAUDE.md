@@ -1,6 +1,6 @@
 # ai-playground
 
-A 2D isometric post-apocalyptic RPG for the browser: turn-based tactical combat,
+A 2D tile-based post-apocalyptic RPG for the browser: turn-based tactical combat,
 inventory management, NPC conversations. TypeScript + Vite, deployed to GitHub Pages:
 https://jor-5000.github.io/ai-playground/
 

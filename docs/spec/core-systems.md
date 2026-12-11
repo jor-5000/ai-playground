@@ -10,9 +10,13 @@ This is a personal experiment in building a game with AI agents. It only counts 
 is genuinely **playable**: every system finished to a quality where using it feels good, not
 just where it runs. The [test scenarios](#test-scenarios) are the acceptance bar.
 
+The interesting difficulty lives **in the systems themselves**: the combat model, the growth
+rules, inventory pressure, dialogue and reputation. Presentation stays deliberately minimal
+so effort goes into making the systems deep and well tuned.
+
 ## The game
 
-A 2D isometric RPG with three pillars:
+A 2D tile-based RPG with three pillars:
 
 1. Turn-based tactical combat.
 2. Inventory management.
@@ -36,12 +40,14 @@ players who want to reverse-engineer the rules may do so.
 
 ## Presentation and input
 
-- **Projection:** isometric, 2:1 diamond, drawn over a **square logical grid**.
-  Isometric is only the drawing; all game logic uses the square grid.
+- **Grid:** all game logic runs on a **square logical grid** and never touches screen
+  coordinates. Drawing and tile picking sit behind one rendering module, so the view can
+  change without touching any system.
+- **View:** flat top-down 2D tiles.
 - **Height:** flat ground **(for now)**. Cover comes from objects that are half or full height.
 - **Input:** desktop with a mouse. Touch is out of scope.
-- **Art:** placeholder shapes until the systems are fun. Art style, asset pack and tile size
-  are decided later.
+- **Art:** solid-colour or icon placeholders only. Art style, asset pack and tile size are
+  decided later.
 - **Interaction:** click a tile to walk there. Click an NPC, container, door or exit to act on
   it, using context actions.
 
@@ -241,14 +247,15 @@ works **and** feels good to play.
 6. Height levels.
 7. Turn order other than by side.
 8. Companion approval.
-9. Art style, asset pack, isometric tile size.
-10. A protagonist you create yourself; carrying capacity tied to a skill.
-11. The skill list, segments per skill, faction list, and all numbers.
-12. Encounters on the travel map.
-13. Story and world content.
+9. Art style, asset pack, tile size.
+10. Final view: whether the game stays top-down or moves to isometric.
+11. A protagonist you create yourself; carrying capacity tied to a skill.
+12. The skill list, segments per skill, faction list, and all numbers.
+13. Encounters on the travel map.
+14. Story and world content.
 
 ## Next step
 
-Plan the build. Building this is many sessions of work with real unknowns (isometric
-rendering and picking, the combat engine, the dialogue runtime). Decide then whether to chart
+Plan the build. Building this is many sessions of work with real unknowns (the
+combat engine, the dialogue runtime, tuning the growth and inventory rules). Decide then whether to chart
 it with `/wayfinder`.
