@@ -1,7 +1,12 @@
 # ai-playground
 
-A small tile-based 2D browser game. TypeScript + Vite, deployed to GitHub Pages:
+A 2D isometric post-apocalyptic RPG for the browser: turn-based tactical combat,
+inventory management, NPC conversations. TypeScript + Vite, deployed to GitHub Pages:
 https://jor-5000.github.io/ai-playground/
+
+**The spec is the source of truth for what the game does:** `docs/spec/core-systems.md`.
+Read it before designing or building any game system. Its "Parked" list is undecided:
+bring those to the user rather than deciding them.
 
 ## Workflow rules
 
@@ -12,7 +17,8 @@ https://jor-5000.github.io/ai-playground/
 - After a gameplay, rendering or build change, check it in a real browser with the
   `verify-game` skill and look at the screenshots. After pushing, check the live site
   with `--target live`.
-- Don't add gameplay the user hasn't asked for (menus, scores, enemies, UI). Ask first.
+- Build only what the spec or the user asks for. Ask before adding anything else
+  (menus, scores, UI, new mechanics).
 
 ## Commands
 
@@ -25,7 +31,10 @@ npm run build      # tsc --noEmit + vite build into dist/
 In cloud sessions, npm can't reach registry.npmjs.org directly; run npm through
 the proxy: `env NO_PROXY= no_proxy= npm_config_noproxy= npm install`.
 
-## Architecture
+## Architecture (throwaway prototype)
+
+The current code and art are an early test, to be replaced wholesale when the build
+starts. Don't treat them as a model for the real game.
 
 - Tile grid world; characters move in floating-point pixels (1 tile = 8 px).
 - `src/tiles.ts`: `TILE_TYPES` registry (`solid`, `sprite` or autotile function,
