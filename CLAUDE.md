@@ -12,8 +12,8 @@ bring those to the user rather than deciding them.
 
 - **Push straight to `main`.** No branches or pull requests unless asked.
 - Every push to `main` deploys via `.github/workflows/deploy.yml`. A type error fails
-  the deploy (the live site keeps the previous version), so run `npm run build`
-  before committing.
+  the deploy (the live site keeps the previous version), and so does a failing test:
+  run `npm test` and `npm run build` before committing.
 - After a gameplay, rendering or build change, check it in a real browser with the
   `verify-game` skill and look at the screenshots. After pushing, check the live site
   with `--target live`.
@@ -25,26 +25,28 @@ bring those to the user rather than deciding them.
 ```bash
 npm install
 npm run dev        # dev server with hot reload
+npm test           # unit tests (Vitest)
 npm run build      # tsc --noEmit + vite build into dist/
 ```
 
 In cloud sessions, npm can't reach registry.npmjs.org directly; run npm through
 the proxy: `env NO_PROXY= no_proxy= npm_config_noproxy= npm install`.
 
-## Architecture (throwaway prototype)
+## Architecture
 
-The current code and art are an early test, to be replaced wholesale when the build
-starts. Don't treat them as a model for the real game.
+Build order and progress: `docs/plan.md`.
 
-- Tile grid world; characters move in floating-point pixels (1 tile = 8 px).
-- `src/tiles.ts`: `TILE_TYPES` registry (`solid`, `sprite` or autotile function,
-  optional `interact`) and the ASCII `LEGEND`. Add a new tile type here.
-- `src/level.ts`: `Level` grid (`null` = void, solid and not drawn) and ASCII layouts.
-- `src/player.ts`: axis-separated AABB collision against solid tiles; 6×6 hitbox.
-- `src/input.ts`: keyboard (WASD/arrows, E/Space) and pointer (hold to walk, tap to interact).
-- `src/main.ts`: canvas, integer pixel scaling, camera, game loop; exposes `window.__game`.
-- Opened doors become floor (`level.set(x, y, "floor")`).
-- Sprite IDs and the art: see the `tileset` skill.
+- `src/core/`: the rules, as a **pure core**. `GameState` (`state.ts`) is plain
+  JSON-serialisable data; every change goes through `apply(state, action)` in
+  `actions.ts`. No randomness, clock, DOM or drawing in here. Real-time walking is a
+  stream of `advance` actions dispatched by the game loop.
+- `src/render/view.ts`: the only code that knows screen coordinates (drawing, camera,
+  pointer → tile). Flat top-down, solid-colour placeholders.
+- `src/scenarios/`: test scenarios as typed data (ASCII layout + units), loaded by
+  `?scenario=<id>`.
+- `src/main.ts`: game loop, input, `window.__game` debug handle.
+- Unit tests sit next to the code (`*.test.ts`, Vitest). Numbers that stand in for
+  parked design decisions are marked `PLACEHOLDER`.
 
 ## Conventions
 
@@ -52,4 +54,4 @@ starts. Don't treat them as a model for the real game.
 - No runtime dependencies; keep the game framework-free unless agreed otherwise.
 - Static files go in `public/` (served as-is under the `/ai-playground/` base path).
   Build asset URLs with `import.meta.env.BASE_URL`, never a leading `/`.
-- Art: Kenney Micro Roguelike, CC0 (`public/assets/kenney_micro-roguelike/`).
+- No art assets yet: placeholders are drawn in code.

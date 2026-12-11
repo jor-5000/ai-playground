@@ -3,17 +3,20 @@
 // print eval results, and report console errors / failed requests.
 //
 // Usage:
-//   node .claude/skills/verify-game/verify.cjs [--target dist|live] [--out DIR] [--steps "STEP;STEP;..."]
+//   node .claude/skills/verify-game/verify.cjs [--target dist|live] [--query "scenario=dog-pack"]
+//                                              [--out DIR] [--steps "STEP;STEP;..."]
 //
 // Steps (semicolon-separated):
 //   wait:MS             sleep
-//   hold:KEY:MS         hold a key (KeyW, KeyA, KeyS, KeyD, ArrowUp, ...) for MS
-//   press:KEY           tap a key (KeyE / Space = interact)
+//   hold:KEY:MS         hold a key for MS
+//   press:KEY           tap a key
 //   click:X:Y           click at screen pixel (viewport is 900x600)
-//   tile:X:Y            click the centre of world tile (X, Y) (taps a door, etc.)
+//   hover:X:Y           move the pointer over the centre of map tile (X, Y)
+//   tile:X:Y            click the centre of map tile (X, Y)
+//   idle                wait until the party has stopped walking and animations end
 //   shot:NAME           save screenshot OUT/NAME.png
 //   eval:EXPR           print the result of a JS expression in the page
-//                       (window.__game = { level, player, tileToScreen })
+//                       (window.__game: see src/main.ts)
 //
 // Exits non-zero if the page logged errors or any request failed.
 
@@ -33,6 +36,7 @@ function arg(name, def) {
 
 (async () => {
   const target = arg("target", "dist");
+  const query = arg("query", "");
   const out = path.resolve(arg("out", path.join(require("os").tmpdir(), "verify-game")));
   const steps = arg("steps", "wait:500;shot:start").split(";").map((x) => x.trim()).filter(Boolean);
   fs.mkdirSync(out, { recursive: true });
@@ -65,6 +69,7 @@ function arg(name, def) {
     url = `http://game.test${BASE}`;
   }
 
+  if (query) url += `?${query}`;
   const res = await page.goto(url, { waitUntil: "networkidle" });
   console.log(`loaded ${url} -> ${res && res.status()}`);
   await page.waitForFunction(() => window.__game !== undefined, null, { timeout: 5000 })
@@ -77,12 +82,19 @@ function arg(name, def) {
       case "hold": await page.keyboard.down(a[0]); await page.waitForTimeout(+a[1]); await page.keyboard.up(a[0]); break;
       case "press": await page.keyboard.press(a[0]); await page.waitForTimeout(50); break;
       case "click": await page.mouse.click(+a[0], +a[1]); await page.waitForTimeout(50); break;
-      case "tile": {
-        // The game converts world tile -> screen pixel with its own camera.
-        const pt = await page.evaluate(([tx, ty]) => window.__game.tileToScreen(tx, ty), [+a[0], +a[1]]);
-        await page.mouse.click(pt.x, pt.y); await page.waitForTimeout(50);
+      case "tile":
+      case "hover": {
+        // The game converts map tile -> screen pixel with its own camera.
+        const pt = await page.evaluate(([x, y]) => window.__game.tileToScreen({ x, y }), [+a[0], +a[1]]);
+        if (op === "tile") await page.mouse.click(pt.x, pt.y);
+        else await page.mouse.move(pt.x, pt.y);
+        await page.waitForTimeout(50);
         break;
       }
+      case "idle":
+        await page.waitForFunction(() => window.__game.state.destination === null, null, { timeout: 20000 });
+        await page.waitForTimeout(400); // let the last step's animation finish
+        break;
       case "shot": {
         const f = path.join(out, `${a[0]}.png`);
         await page.screenshot({ path: f });
