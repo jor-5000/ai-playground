@@ -48,6 +48,9 @@ Semicolon-separated, run in order:
 - `__game.replay(log)`: re-applies a log to the starting state. Determinism check:
   `JSON.stringify(__game.replay(__game.log)) === JSON.stringify(__game.state)` must be `true`.
 - `__game.dispatch(action)`: apply an action directly.
+- `__game.drawn()`: where each unit is drawn right now. Mid-walk the moving units must
+  show fractional tiles (e.g. `y: 4.55`); whole numbers mid-walk mean animation broke
+  and units are jumping tile to tile. Screenshots can't tell these apart.
 
 ## A good check
 

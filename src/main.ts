@@ -80,6 +80,8 @@ declare global {
       readonly log: readonly Action[];
       dispatch: (action: Action) => void;
       tileToScreen: (p: Pos) => { x: number; y: number };
+      /** Where each unit is drawn right now (fractional tiles mid-step), keyed by id. */
+      drawn: () => Record<string, Pos>;
       /** Re-applies an action log to the starting state, for determinism checks. */
       replay: (actions: readonly Action[]) => GameState;
     };
@@ -91,6 +93,7 @@ window.__game = {
   get log() { return log; },
   dispatch: (a) => dispatch(a),
   tileToScreen: (p) => view.tileToScreen(p),
+  drawn: () => Object.fromEntries(state.units.map((u) => [u.id, view.drawnPos(u, performance.now())])),
   replay: (actions) => actions.reduce(apply, initial),
 };
 

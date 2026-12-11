@@ -81,11 +81,18 @@ export class View {
     for (const u of state.units) {
       const prev = this.shown.get(u.id);
       if (prev && (prev.x !== u.pos.x || prev.y !== u.pos.y)) {
-        const from = this.displayPos(u, now);
+        // Start from where the unit is drawn: mid-step if it is still animating, otherwise the
+        // tile it was last drawn on (never its new tile, or there'd be nothing to animate).
+        const from = this.anims.has(u.id) ? this.displayPos(u, now) : prev;
         this.anims.set(u.id, { from, to: u.pos, start: now, duration: walkDuration(from, u.pos) });
       }
       this.shown.set(u.id, u.pos);
     }
+  }
+
+  /** Where a unit is drawn right now, in (possibly fractional) tile coordinates. */
+  drawnPos(u: Unit, now: number): Pos {
+    return this.displayPos(u, now);
   }
 
   /** Whether any unit is still animating towards its tile. */
