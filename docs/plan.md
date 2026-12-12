@@ -42,6 +42,10 @@ in a line, never overlapping.
 - [x] Turns by side, party first; 10 AP per unit (placeholder); moves cost AP (2 straight,
       3 diagonal); path, AP cost and reachable tiles previewed; AP pips and a HUD with End turn.
 - [x] Stub enemy turn: dogs walk towards the nearest party member, one at a time, animated.
+- [x] Auto-advance (user request): when the selected unit can't do anything more with its AP,
+      the next one that can is selected; when no party unit can act, the turn ends by itself.
+      `combatOptions` in `core/combat.ts` decides "can still act" — every new combat action
+      (attacks, items) must be added there.
 
 **Done when:** exploring switches into combat, and you can spend AP moving each unit and end
 the turn.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildState, type ScenarioDef } from "../scenarios/types";
 import { apply, type Action } from "./actions";
-import { apOf, nextEnemyMove, spotted } from "./combat";
+import { apOf, canAct, combatOptions, nextEnemyMove, spotted, startCombat } from "./combat";
 import { hasLineOfSight, lineTiles } from "./los";
 import { MAX_AP } from "./rules";
 import { unitById, type GameState } from "./state";
@@ -103,6 +103,44 @@ describe("moving in combat", () => {
     expect(apply(s0, { type: "move", unitId: "dog-a", to: { x: 8, y: 0 } })).toBe(s0);
     const enemyTurn = apply(s0, { type: "endTurn" });
     expect(apply(enemyTurn, { type: "move", unitId: "lead", to: { x: from.x + 1, y: from.y } })).toBe(enemyTurn);
+  });
+});
+
+describe("what a unit can still do", () => {
+  const layout = [
+    "...........",
+    ".21......a.",
+    "...........",
+  ];
+
+  it("a unit with AP for a step can move; one without can't act", () => {
+    const s0 = inCombat(layout, { x: 3, y: 1 });
+    expect(combatOptions(s0, "lead")).toEqual(["move"]);
+    // Spend 9 of 10 AP: 3 straight steps (6) + 1 diagonal (3). 1 AP buys nothing.
+    const from = pos(s0, "lead");
+    const s1 = run(s0, [
+      { type: "move", unitId: "lead", to: { x: from.x + 3, y: from.y } },
+      { type: "move", unitId: "lead", to: { x: from.x + 4, y: from.y + 1 } },
+    ]);
+    expect(apOf(s1, "lead")).toBe(1);
+    expect(canAct(s1, "lead")).toBe(false);
+    expect(canAct(s1, "comp")).toBe(true);
+  });
+
+  it("a unit boxed in by others can't act even with AP left", () => {
+    // A corridor: the companion is stuck between the wall and the leader; the leader can
+    // still step towards the dog.
+    const s0 = startCombat(build([
+      "######",
+      "#21.a#",
+      "######",
+    ]));
+    expect(canAct(s0, "comp")).toBe(false);
+    expect(canAct(s0, "lead")).toBe(true);
+  });
+
+  it("nobody can act outside combat", () => {
+    expect(canAct(build(layout), "lead")).toBe(false);
   });
 });
 

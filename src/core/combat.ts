@@ -1,6 +1,6 @@
-import { isAdjacent, type Pos } from "./grid";
+import { DIRS, isAdjacent, type Pos } from "./grid";
 import { hasLineOfSight } from "./los";
-import { findPath, pathCost, stepCost } from "./path";
+import { canStep, findPath, pathCost, stepCost } from "./path";
 import { MAX_AP, SIGHT_RANGE } from "./rules";
 import { unitAt, unitById, type CombatState, type GameState, type Unit } from "./state";
 
@@ -68,6 +68,33 @@ function placeUnit(state: GameState, unitId: string, to: Pos, cost: number): Gam
     units: state.units.map((u) => (u.id === unitId ? { ...u, pos: to } : u)),
     combat: { ...c, ap: { ...c.ap, [unitId]: (c.ap[unitId] ?? 0) - cost } },
   };
+}
+
+/** Something a unit could do right now. Grows as combat does (attacks, items, ...). */
+export type CombatOption = "move";
+
+/**
+ * What the unit can still do this turn with the AP it has left. Empty means it is done:
+ * the UI moves on to the next unit, and ends the turn when no party unit can act.
+ * Every new combat action must be added here, or units will be skipped while they still
+ * have something useful to do.
+ */
+export function combatOptions(state: GameState, unitId: string): CombatOption[] {
+  const u = unitById(state, unitId);
+  if (!state.combat || !u) return [];
+  const ap = apOf(state, unitId);
+  const options: CombatOption[] = [];
+  const blocked = blockedFor(state, unitId);
+  const canMove = DIRS.some((d) => {
+    const p = { x: u.pos.x + d.x, y: u.pos.y + d.y };
+    return canStep(state.map, u.pos, p) && !blocked(p) && stepCost(u.pos, p) <= ap;
+  });
+  if (canMove) options.push("move");
+  return options;
+}
+
+export function canAct(state: GameState, unitId: string): boolean {
+  return combatOptions(state, unitId).length > 0;
 }
 
 /** The party hands the turn to the hostiles. */

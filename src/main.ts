@@ -1,5 +1,5 @@
 import { apply, planRoute, type Action } from "./core/actions";
-import { apOf, combatPath, nextEnemyMove } from "./core/combat";
+import { apOf, canAct, combatPath, nextEnemyMove } from "./core/combat";
 import { samePos, type Pos } from "./core/grid";
 import { pathCost, reachable } from "./core/path";
 import { leader, unitAt, unitById, type GameState } from "./core/state";
@@ -11,6 +11,8 @@ import { buildState } from "./scenarios/types";
 
 /** Pause after each enemy's move so the turn can be followed. */
 const ENEMY_PAUSE_MS = 250;
+/** Pause after the party's last possible move before the turn ends by itself. */
+const AUTO_END_PAUSE_MS = 400;
 
 const canvas = document.querySelector<HTMLCanvasElement>("#game");
 if (!canvas) throw new Error("Missing #game canvas");
@@ -34,6 +36,7 @@ let selected: string | null = null;
 
 let nextStepAt = 0;
 let nextEnemyAt = 0;
+let autoEndAt: number | null = null;
 let hover: Pos | null = null;
 let preview: Preview = NO_PREVIEW;
 let previewFor: { state: GameState; hover: Pos | null; selected: string | null } | null = null;
@@ -53,10 +56,36 @@ function dispatch(action: Action, now = performance.now(), paths?: ReadonlyMap<s
   return true;
 }
 
-/** In the party's turn, keep a unit with AP left selected (the leader first). */
+/**
+ * In the party's turn, keep a unit that can still act selected: when the selected unit can't
+ * do anything more, move on to the next one in party order that can.
+ */
 function keepSelectionUseful(): void {
-  if (selected !== null && apOf(state, selected) > 0) return;
-  selected = state.party.find((id) => apOf(state, id) > 0) ?? selected ?? state.party[0] ?? null;
+  if (selected !== null && canAct(state, selected)) return;
+  const ids = state.party;
+  const from = selected === null ? -1 : ids.indexOf(selected);
+  for (let k = 1; k <= ids.length; k++) {
+    const id = ids[(from + k) % ids.length]!;
+    if (canAct(state, id)) {
+      selected = id;
+      return;
+    }
+  }
+  selected ??= ids[0] ?? null; // nobody can act: the turn is about to end by itself
+}
+
+/** When no party unit can do anything more, end the turn (after the last move plays out). */
+function autoEndTurn(now: number): void {
+  if (state.combat?.side !== "party" || view.animating(now)) return;
+  if (state.party.some((id) => canAct(state, id))) {
+    autoEndAt = null;
+    return;
+  }
+  autoEndAt ??= now + AUTO_END_PAUSE_MS;
+  if (now >= autoEndAt) {
+    autoEndAt = null;
+    endTurn();
+  }
 }
 
 function updatePreview(): void {
@@ -98,6 +127,7 @@ function runEnemyTurn(now: number): void {
 
 function frame(now: number): void {
   if (!state.combat && state.destination !== null && now >= nextStepAt) dispatch({ type: "advance" }, now);
+  autoEndTurn(now);
   runEnemyTurn(now);
   updatePreview();
   view.draw(state, now, preview);
