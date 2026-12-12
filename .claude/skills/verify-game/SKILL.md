@@ -22,6 +22,9 @@ node .claude/skills/verify-game/verify.cjs --target dist --query "scenario=dog-p
   a push to confirm the deploy (allow ~1 min for the Actions workflow).
 - `--query` is appended to the URL: `scenario=<id>` loads a test scenario
   (ids in `src/scenarios/index.ts`). Without it the default scenario loads.
+- `--device "iPhone 13"` emulates a phone or tablet (any Playwright device name: viewport,
+  touch, coarse pointer). Use it for anything layout- or touch-related; the default is a
+  900×600 desktop window with a mouse.
 - `--out` is where screenshots go. Put it in the scratchpad, not in the repo.
 - Exit code 1 = the page logged errors or a request failed; the output lists them.
 
@@ -35,6 +38,7 @@ Semicolon-separated, run in order:
 | `tile:X:Y` | click map tile (X, Y), e.g. to walk the party there |
 | `hover:X:Y` | move the pointer over map tile (X, Y), e.g. to see the path preview |
 | `idle` | wait until the party stops walking and the last animation ends |
+| `holdel:SEL:MS` | press and hold the element matching CSS selector SEL, e.g. `holdel:#camera-pad .pad-right:600` |
 | `click:X:Y` | click a screen pixel (viewport 900×600) |
 | `hold:KEY:MS` / `press:KEY` | keyboard input |
 | `shot:NAME` | screenshot to `OUT/NAME.png` |

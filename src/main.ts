@@ -3,6 +3,7 @@ import { apOf, combatPath, nextEnemyMove } from "./core/combat";
 import { samePos, type Pos } from "./core/grid";
 import { pathCost, reachable } from "./core/path";
 import { leader, unitAt, unitById, type GameState } from "./core/state";
+import { CameraPad } from "./render/camera-pad";
 import { Hud } from "./render/hud";
 import { NO_PREVIEW, View, walkDuration, type Preview } from "./render/view";
 import { DEFAULT_SCENARIO, findScenario } from "./scenarios";
@@ -101,6 +102,7 @@ function frame(now: number): void {
   updatePreview();
   view.draw(state, now, preview);
   hud.update(state, selected);
+  cameraPad.update(now);
   requestAnimationFrame(frame);
 }
 
@@ -140,6 +142,7 @@ function clickTile(t: Pos): void {
 }
 
 const hud = new Hud(document.querySelector<HTMLElement>("#hud")!, { onEndTurn: endTurn, onSelect: select });
+const cameraPad = new CameraPad(document.querySelector<HTMLElement>("#camera-pad")!, view);
 
 function canvasPoint(e: PointerEvent): { x: number; y: number } {
   const r = canvas!.getBoundingClientRect();

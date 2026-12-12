@@ -79,6 +79,12 @@ export class View {
   private tile = MIN_TILE;
   private camX = 0; // CSS px offset of tile (0, 0)'s top-left corner
   private camY = 0;
+  /** Set once the player pans by hand; the camera then stays put until `followLeader`. */
+  private manual: { x: number; y: number } | null = null;
+  private worldW = 0;
+  private worldH = 0;
+  /** Screen space at the bottom kept clear for on-screen controls, in CSS px. */
+  private bottomInset = 0;
   private readonly anims = new Map<string, Anim>();
   private readonly shown = new Map<string, Pos>(); // last tile each unit was seen on
 
@@ -193,17 +199,76 @@ export class View {
     }
   }
 
-  // Fit the map when it fits; otherwise follow the leader.
+  /**
+   * Fit the map when it fits. Otherwise the camera follows the leader, unless the player has
+   * panned by hand, in which case it stays where they left it.
+   */
   private layout(state: GameState, now: number): void {
     const { width: mw, height: mh } = state.map;
     this.tile = Math.max(MIN_TILE, Math.min(MAX_TILE, Math.floor(Math.min(this.cssW / mw, this.cssH / mh))));
-    const worldW = mw * this.tile;
-    const worldH = mh * this.tile;
+    this.worldW = mw * this.tile;
+    this.worldH = mh * this.tile;
     const lp = this.displayPos(leader(state), now);
     const follow = (world: number, view: number, focus: number): number =>
-      world <= view ? (view - world) / 2 : Math.min(0, Math.max(view - world, view / 2 - (focus + 0.5) * this.tile));
-    this.camX = Math.round(follow(worldW, this.cssW, lp.x));
-    this.camY = Math.round(follow(worldH, this.cssH, lp.y));
+      world <= view ? (view - world) / 2 : this.clampCam(view / 2 - (focus + 0.5) * this.tile, world, view);
+    const fx = follow(this.worldW, this.cssW, lp.x);
+    const fy = follow(this.worldH, this.viewH, lp.y);
+    if (this.manual) {
+      // Panned by hand: keep it on the map (the map or window may have changed size).
+      this.manual = {
+        x: this.worldW <= this.cssW ? fx : this.clampCam(this.manual.x, this.worldW, this.cssW),
+        y: this.worldH <= this.viewH ? fy : this.clampCam(this.manual.y, this.worldH, this.viewH),
+      };
+      this.camX = Math.round(this.manual.x);
+      this.camY = Math.round(this.manual.y);
+    } else {
+      this.camX = Math.round(fx);
+      this.camY = Math.round(fy);
+    }
+  }
+
+  /** Height the map is laid out in: the window minus the space kept for controls. */
+  private get viewH(): number {
+    return Math.max(this.tile, this.cssH - this.bottomInset);
+  }
+
+  /** Keeps `px` CSS px at the bottom of the screen clear of the map where possible. */
+  setBottomInset(px: number): void {
+    this.bottomInset = px;
+  }
+
+  private clampCam(cam: number, world: number, view: number): number {
+    return Math.min(0, Math.max(view - world, cam));
+  }
+
+  /** Which ways the camera can still pan, given the map and window size. */
+  panRoom(): { left: boolean; right: boolean; up: boolean; down: boolean } {
+    return {
+      left: this.worldW > this.cssW && this.camX < 0,
+      right: this.worldW > this.cssW && this.camX > this.cssW - this.worldW,
+      up: this.worldH > this.viewH && this.camY < 0,
+      down: this.worldH > this.viewH && this.camY > this.viewH - this.worldH,
+    };
+  }
+
+  /** Whether the map is bigger than the window in either direction. */
+  mapOverflows(): boolean {
+    return this.worldW > this.cssW || this.worldH > this.cssH;
+  }
+
+  /** Pans the view by (dx, dy) tiles; positive x shows more of the map to the right. */
+  pan(dx: number, dy: number): void {
+    const base = this.manual ?? { x: this.camX, y: this.camY };
+    this.manual = { x: base.x - dx * this.tile, y: base.y - dy * this.tile };
+  }
+
+  /** Back to following the leader. */
+  followLeader(): void {
+    this.manual = null;
+  }
+
+  get following(): boolean {
+    return this.manual === null;
   }
 
   private displayPos(u: Unit, now: number): Pos {

@@ -42,8 +42,9 @@ Build order and progress: `docs/plan.md`.
   Exploring is `explore.ts` (real-time walking is a stream of `advance` actions the game
   loop dispatches); turn-based fights are `combat.ts`. Placeholder numbers live in `rules.ts`.
 - `src/render/`: the only code that knows screen coordinates. `view.ts` draws the canvas
-  (camera, pointer → tile, animations); `hud.ts` is the DOM overlay for combat. Flat
-  top-down, solid-colour placeholders.
+  (camera, pointer → tile, animations); `hud.ts` is the DOM overlay for combat;
+  `camera-pad.ts` is the on-screen camera pad shown on touch devices when the map
+  overflows. Flat top-down, solid-colour placeholders.
 - `src/scenarios/`: test scenarios as typed data (ASCII layout + units), loaded by
   `?scenario=<id>`.
 - `src/main.ts`: game loop, input (and the input-only combat selection), paces the enemy

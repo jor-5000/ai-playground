@@ -45,7 +45,10 @@ players who want to reverse-engineer the rules may do so.
   change without touching any system.
 - **View:** flat top-down 2D tiles.
 - **Height:** flat ground **(for now)**. Cover comes from objects that are half or full height.
-- **Input:** desktop with a mouse. Touch is out of scope.
+- **Input:** designed for desktop with a mouse. The game must also be showable on a phone:
+  tapping works as clicking, and on a touch-first device an on-screen pad pans the camera
+  when the map is bigger than the screen. Touch-specific play (e.g. previews without hover)
+  is not designed yet.
 - **Art:** solid-colour or icon placeholders only. Art style, asset pack and tile size are
   decided later.
 - **Interaction:** click a tile to walk there. Click an NPC, container, door or exit to act on

@@ -4,7 +4,10 @@
 //
 // Usage:
 //   node .claude/skills/verify-game/verify.cjs [--target dist|live] [--query "scenario=dog-pack"]
-//                                              [--out DIR] [--steps "STEP;STEP;..."]
+//                                              [--device "iPhone 13"] [--out DIR] [--steps "STEP;STEP;..."]
+//
+// --device emulates a Playwright device (viewport, touch, coarse pointer); default is a
+// 900x600 desktop window with a mouse.
 //
 // Steps (semicolon-separated):
 //   wait:MS             sleep
@@ -14,6 +17,8 @@
 //   hover:X:Y           move the pointer over the centre of map tile (X, Y)
 //   tile:X:Y            click the centre of map tile (X, Y)
 //   idle                wait until the party has stopped walking and animations end
+//   holdel:SEL:MS       press and hold the element matching CSS selector SEL for MS
+//                       (e.g. an on-screen camera arrow), then release
 //   shot:NAME           save screenshot OUT/NAME.png
 //   eval:EXPR           print the result of a JS expression in the page
 //                       (window.__game: see src/main.ts)
@@ -36,6 +41,7 @@ function arg(name, def) {
 
 (async () => {
   const target = arg("target", "dist");
+  const deviceName = arg("device", "");
   const query = arg("query", "");
   const out = path.resolve(arg("out", path.join(require("os").tmpdir(), "verify-game")));
   const steps = arg("steps", "wait:500;shot:start").split(";").map((x) => x.trim()).filter(Boolean);
@@ -43,7 +49,13 @@ function arg(name, def) {
 
   const proxy = process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY } : undefined;
   const browser = await chromium.launch(target === "live" ? { proxy } : {});
-  const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+  const { devices } = require("playwright");
+  if (deviceName && !devices[deviceName]) {
+    console.error(`unknown device: ${deviceName}`);
+    process.exit(2);
+  }
+  const context = await browser.newContext(deviceName ? devices[deviceName] : { viewport: { width: 900, height: 600 } });
+  const page = await context.newPage();
   const problems = [];
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   page.on("console", (m) => m.type() === "error" && problems.push(`console: ${m.text()}`));
@@ -88,6 +100,16 @@ function arg(name, def) {
         const pt = await page.evaluate(([x, y]) => window.__game.tileToScreen({ x, y }), [+a[0], +a[1]]);
         if (op === "tile") await page.mouse.click(pt.x, pt.y);
         else await page.mouse.move(pt.x, pt.y);
+        await page.waitForTimeout(50);
+        break;
+      }
+      case "holdel": {
+        const ms = +a[a.length - 1];
+        const sel = a.slice(0, -1).join(":");
+        const box = await page.locator(sel).boundingBox();
+        if (!box) { console.error(`holdel: ${sel} not visible`); process.exitCode = 2; break; }
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down(); await page.waitForTimeout(ms); await page.mouse.up();
         await page.waitForTimeout(50);
         break;
       }

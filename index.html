@@ -38,12 +38,34 @@
     }
     .hud-end:disabled { opacity: 0.35; cursor: default; }
     .hud-end kbd { font: 11px ui-monospace, monospace; opacity: 0.7; margin-left: 4px; }
+    @media (pointer: coarse) {
+      .hud-end kbd { display: none; }
+      #build { font-size: 12px; bottom: 4px; }
+    }
+    #camera-pad {
+      /* Above the combat panel's row, which can span a narrow phone's whole width. */
+      position: fixed; left: 10px; bottom: 96px;
+      display: grid; grid-template-columns: repeat(3, 48px); grid-template-rows: repeat(3, 48px); gap: 4px;
+      user-select: none; -webkit-user-select: none; touch-action: none;
+    }
+    #camera-pad[hidden] { display: none; }
+    .pad-btn {
+      font: 20px/1 ui-sans-serif, system-ui, sans-serif; color: #e8e8e8; border: 0; border-radius: 10px;
+      background: rgba(13, 15, 16, 0.72); touch-action: none; padding: 0;
+    }
+    .pad-btn:active:not(:disabled) { background: rgba(255, 212, 121, 0.55); color: #0d0f10; }
+    .pad-btn:disabled { opacity: 0.25; }
+    .pad-up { grid-area: 1 / 2; } .pad-left { grid-area: 2 / 1; } .pad-centre { grid-area: 2 / 2; }
+    .pad-right { grid-area: 2 / 3; } .pad-down { grid-area: 3 / 2; }
+    .pad-centre { font-size: 18px; color: #8f969d; }
+    .pad-centre.active { color: #ffd479; }
   </style>
 </head>
 <body>
   <canvas id="game"></canvas>
   <div id="build"></div>
   <div id="hud"></div>
+  <div id="camera-pad" hidden></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
