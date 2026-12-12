@@ -3,10 +3,11 @@
 //
 // The view is flat top-down with solid-colour placeholders (spec: Presentation and input).
 
+import type { Rating } from "../core/attack";
+import { maxApOf } from "../core/combat";
 import type { Pos } from "../core/grid";
 import { tileAt } from "../core/map";
-import { MAX_AP } from "../core/rules";
-import { leader, type GameState, type Unit } from "../core/state";
+import { leader, type CombatEvent, type GameState, type Unit } from "../core/state";
 
 const COLORS = {
   background: "#17191b",
@@ -27,7 +28,29 @@ const COLORS = {
   apEmpty: "rgba(255, 255, 255, 0.18)",
   costText: "#ffd479",
   costShadow: "rgba(0, 0, 0, 0.8)",
+  clear: "#6fd08c",
+  risky: "#ffd479",
+  long: "#ff5a5a",
+  blocked: "#ff5a5a",
+  hpBack: "rgba(0, 0, 0, 0.6)",
+  down: "#5b6168",
+  damage: "#ffffff",
+  miss: "#b8bec5",
+  tracer: "rgba(255, 255, 255, 0.85)",
 } as const;
+
+/** How the odds of an attack read on screen; "blocked" when it can't be made at all. */
+export type Tone = Rating | "blocked";
+
+const RATING_TEXT: Readonly<Record<Rating, string>> = { clear: "Clear shot", risky: "Risky", long: "Long shot" };
+
+/** Floating texts: how long they rise and fade, and the gap between hits in a row. */
+const FLOAT_MS = 900;
+const HIT_GAP_MS = 350;
+/** How long the line from attacker to target flashes. */
+const TRACER_MS = 180;
+/** How long a dead or fled unit takes to fade out. */
+const FADE_MS = 450;
 
 /** Walking speed on screen, the same for every unit: ms per tile of distance. */
 export const WALK_MS_PER_TILE = 200;
@@ -47,6 +70,50 @@ interface Anim {
   readonly duration: number;
 }
 
+/** Hovering a hostile in combat: what attacking it would be like. */
+export interface AttackPreview {
+  readonly attacker: string;
+  readonly target: string;
+  /** The rating, or blocked with why ("Out of range"). */
+  readonly tone: Tone;
+  readonly text: string;
+  readonly modifiers: readonly string[];
+  readonly cost: number;
+  readonly affordable: boolean;
+}
+
+/** A rating shown on a hostile: the odds of shooting it from the hovered (or current) tile. */
+export interface OddsBadge {
+  readonly target: string;
+  readonly tone: Rating;
+  /** Whether the shot could still be paid for from there this turn. */
+  readonly affordable: boolean;
+}
+
+export function attackText(tone: Tone, blocker: string | null): string {
+  if (tone === "blocked") return blocker === "out-of-range" ? "Out of range" : "No line of sight";
+  return RATING_TEXT[tone];
+}
+
+/** Text rising from a tile after something happened there. */
+interface Float {
+  readonly at: Pos;
+  readonly text: string;
+  readonly color: string;
+  readonly start: number;
+  /** The hit's damage and target, so HP bars only drop when the hit plays. */
+  readonly target: string | null;
+  readonly damage: number;
+  /** Draw a line from the attacker as the hit plays. */
+  readonly from: string | null;
+}
+
+/** A unit that left the game (killed or fled), drawn until it fades out. */
+interface Ghost {
+  readonly unit: Unit;
+  fadeFrom: number;
+}
+
 export interface Preview {
   /** Hovered tile, if any. */
   readonly hover: Pos | null;
@@ -58,9 +125,15 @@ export interface Preview {
   /** Combat only: the selected unit, and the tiles it can still reach this turn. */
   readonly selected: string | null;
   readonly reach: readonly Pos[];
+  /** Combat only: hovering a hostile. */
+  readonly attack: AttackPreview | null;
+  /** Combat only: the odds against each hostile from the hovered tile (or where the unit stands). */
+  readonly odds: readonly OddsBadge[];
 }
 
-export const NO_PREVIEW: Preview = { hover: null, path: null, cost: null, affordable: false, selected: null, reach: [] };
+export const NO_PREVIEW: Preview = {
+  hover: null, path: null, cost: null, affordable: false, selected: null, reach: [], attack: null, odds: [],
+};
 
 function polylineLength(points: readonly Pos[]): number {
   let len = 0;
@@ -87,6 +160,9 @@ export class View {
   private bottomInset = 0;
   private readonly anims = new Map<string, Anim>();
   private readonly shown = new Map<string, Pos>(); // last tile each unit was seen on
+  private readonly lastUnits = new Map<string, Unit>();
+  private readonly ghosts = new Map<string, Ghost>();
+  private floats: Float[] = [];
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext("2d");
@@ -110,26 +186,77 @@ export class View {
    * gliding through walls.
    */
   sync(state: GameState, now: number, paths?: ReadonlyMap<string, readonly Pos[]>): void {
+    const present = new Set<string>();
     for (const u of state.units) {
-      const prev = this.shown.get(u.id);
-      if (prev && (prev.x !== u.pos.x || prev.y !== u.pos.y)) {
-        // Start from where the unit is drawn: mid-step if it is still animating, otherwise the
-        // tile it was last drawn on (never its new tile, or there'd be nothing to animate).
-        const from = this.anims.has(u.id) ? this.displayPos(u, now) : prev;
-        const path = paths?.get(u.id);
-        const last = path?.[path.length - 1];
-        const via = path && last && last.x === u.pos.x && last.y === u.pos.y ? path : [u.pos];
-        const points = [from, ...via];
-        this.anims.set(u.id, { points, start: now, duration: polylineLength(points) * WALK_MS_PER_TILE });
-      }
-      this.shown.set(u.id, u.pos);
+      present.add(u.id);
+      this.animateTo(u, u.pos, now, paths);
+      this.lastUnits.set(u.id, u);
+    }
+    // Units that left the game stay on screen as ghosts: a fleeing dog runs off first.
+    for (const [id, u] of this.lastUnits) {
+      if (present.has(id)) continue;
+      const path = paths?.get(id);
+      const end = path?.[path.length - 1] ?? u.pos;
+      this.animateTo(u, end, now, paths);
+      const anim = this.anims.get(id);
+      this.ghosts.set(id, { unit: { ...u, pos: end }, fadeFrom: anim ? anim.start + anim.duration : now });
+      this.lastUnits.delete(id);
     }
   }
 
-  /** When every running animation will have finished. */
-  animationsEnd(): number {
+  private animateTo(u: Unit, to: Pos, now: number, paths?: ReadonlyMap<string, readonly Pos[]>): void {
+    const prev = this.shown.get(u.id);
+    if (prev && (prev.x !== to.x || prev.y !== to.y)) {
+      // Start from where the unit is drawn: mid-step if it is still animating, otherwise the
+      // tile it was last drawn on (never its new tile, or there'd be nothing to animate).
+      const from = this.anims.has(u.id) ? this.displayPos({ ...u, pos: prev }, now) : prev;
+      const path = paths?.get(u.id);
+      const last = path?.[path.length - 1];
+      const via = path && last && last.x === to.x && last.y === to.y ? path : [to];
+      const points = [from, ...via];
+      this.anims.set(u.id, { points, start: now, duration: polylineLength(points) * WALK_MS_PER_TILE });
+    }
+    this.shown.set(u.id, to);
+  }
+
+  /**
+   * Shows what an action did, once the moves it caused have played out: hits and misses
+   * rise from their targets one after another, a dog that fled says so. Call after `sync`.
+   */
+  play(events: readonly CombatEvent[], now: number): void {
+    let at = Math.max(now, this.movesEnd());
+    for (const e of events) {
+      if (e.type === "attack") {
+        const text = e.hit ? `−${e.damage}` : "Miss";
+        this.floats.push({
+          at: e.at, text, color: e.hit ? COLORS.damage : COLORS.miss, start: at,
+          target: e.hit ? e.target : null, damage: e.damage, from: e.attacker,
+        });
+        const ghost = this.ghosts.get(e.target);
+        if (e.down && ghost) ghost.fadeFrom = at + TRACER_MS;
+        if (e.down && !ghost) {
+          this.floats.push({ at: e.at, text: "Down", color: COLORS.long, start: at + 250, target: null, damage: 0, from: null });
+        }
+        at += HIT_GAP_MS;
+      } else if (e.type === "fled") {
+        const ghost = this.ghosts.get(e.unit);
+        const when = ghost ? ghost.fadeFrom : at;
+        this.floats.push({ at: e.at, text: "Fled", color: COLORS.miss, start: when, target: null, damage: 0, from: null });
+      }
+    }
+  }
+
+  private movesEnd(): number {
     let end = 0;
     for (const a of this.anims.values()) end = Math.max(end, a.start + a.duration);
+    return end;
+  }
+
+  /** When everything already set going (walks, hits, fades) will have played out. */
+  animationsEnd(): number {
+    let end = this.movesEnd();
+    for (const f of this.floats) end = Math.max(end, f.start + HIT_GAP_MS);
+    for (const g of this.ghosts.values()) end = Math.max(end, g.fadeFrom + FADE_MS);
     return end;
   }
 
@@ -138,10 +265,9 @@ export class View {
     return this.displayPos(u, now);
   }
 
-  /** Whether any unit is still animating towards its tile. */
+  /** Whether anything is still playing out on screen. */
   animating(now: number): boolean {
-    for (const a of this.anims.values()) if (now < a.start + a.duration) return true;
-    return false;
+    return now < this.animationsEnd();
   }
 
   /** The tile under a pointer position (CSS px relative to the canvas), or null off the map. */
@@ -177,7 +303,7 @@ export class View {
 
     // Hover preview: the path as dots (red when it costs more AP than the unit has),
     // or a red dot where it can't go at all.
-    if (preview.hover) {
+    if (preview.hover && !preview.attack) {
       if (preview.path === null) {
         this.drawDot(preview.hover, COLORS.unreachable, 1);
       } else {
@@ -187,16 +313,134 @@ export class View {
     }
 
     const leadId = state.party[0];
-    for (const u of state.units) {
+    const fighting = state.combat !== null;
+    // Knocked-out units underneath the standing ones.
+    const order = [...state.units].sort((a, b) => Number(b.down) - Number(a.down));
+    for (const u of order) {
       const at = this.displayPos(u, now);
-      this.drawUnit(u, at, u.id === leadId, u.id === preview.selected);
-      if (state.combat && u.faction === "party") this.drawAp(at, state.combat.ap[u.id] ?? 0);
+      const hp = this.shownHp(u, now);
+      this.drawUnit(u, at, u.id === leadId, u.id === preview.selected, u.down && hp === 0);
+      if (fighting || hp < u.maxHp) this.drawHp(at, hp, u.maxHp, u.faction === "party");
+      if (fighting && u.faction === "party" && !u.down) this.drawAp(at, state.combat?.ap[u.id] ?? 0, maxApOf(u));
+    }
+    this.drawGhosts(now);
+
+    for (const b of preview.odds) {
+      const u = state.units.find((x) => x.id === b.target);
+      if (u) this.drawBadge(this.displayPos(u, now), b.tone, b.affordable);
     }
 
-    // AP cost label over the hovered tile.
-    if (preview.hover && preview.path && preview.path.length > 0 && preview.cost !== null) {
+    if (preview.attack) {
+      this.drawAttackPreview(state, now, preview.attack);
+    } else if (preview.hover && preview.path && preview.path.length > 0 && preview.cost !== null) {
+      // AP cost label over the hovered tile.
       this.drawLabel(preview.hover, `${preview.cost} AP`, preview.affordable ? COLORS.costText : COLORS.unreachable);
     }
+
+    this.drawFloats(state, now);
+  }
+
+  /** HP as drawn: a hit that hasn't played on screen yet hasn't happened yet. */
+  private shownHp(u: Unit, now: number): number {
+    let hp = u.hp;
+    for (const f of this.floats) if (f.target === u.id && f.start > now) hp += f.damage;
+    return Math.min(u.maxHp, hp);
+  }
+
+  private drawGhosts(now: number): void {
+    const { ctx } = this;
+    for (const [id, g] of this.ghosts) {
+      const fade = (now - g.fadeFrom) / FADE_MS;
+      if (fade >= 1) {
+        this.ghosts.delete(id);
+        continue;
+      }
+      ctx.globalAlpha = Math.max(0, Math.min(1, 1 - fade));
+      const at = this.displayPos(g.unit, now);
+      this.drawUnit(g.unit, at, false, false, false);
+      if (now < g.fadeFrom) this.drawHp(at, g.unit.hp, g.unit.maxHp, false);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  private drawFloats(state: GameState, now: number): void {
+    const { ctx, tile: t } = this;
+    this.floats = this.floats.filter((f) => now < f.start + FLOAT_MS);
+    for (const f of this.floats) {
+      const age = now - f.start;
+      if (age < 0) continue;
+      if (f.from !== null && age < TRACER_MS) {
+        const src = state.units.find((u) => u.id === f.from) ?? this.ghosts.get(f.from)?.unit;
+        if (src) {
+          const a = this.displayPos(src, now);
+          ctx.strokeStyle = COLORS.tracer;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo((a.x + 0.5) * t, (a.y + 0.5) * t);
+          ctx.lineTo((f.at.x + 0.5) * t, (f.at.y + 0.5) * t);
+          ctx.stroke();
+        }
+      }
+      const k = age / FLOAT_MS;
+      ctx.globalAlpha = k < 0.6 ? 1 : Math.max(0, 1 - (k - 0.6) / 0.4);
+      this.drawText({ x: f.at.x, y: f.at.y - k * 0.7 }, f.text, f.color, 0.42);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  private drawAttackPreview(state: GameState, now: number, a: AttackPreview): void {
+    const { ctx, tile: t } = this;
+    const from = state.units.find((u) => u.id === a.attacker);
+    const to = state.units.find((u) => u.id === a.target);
+    if (!from || !to) return;
+    const p = this.displayPos(from, now), q = this.displayPos(to, now);
+    const color = a.affordable ? COLORS[a.tone] : COLORS.unreachable;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.moveTo((p.x + 0.5) * t, (p.y + 0.5) * t);
+    ctx.lineTo((q.x + 0.5) * t, (q.y + 0.5) * t);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    ctx.arc((q.x + 0.5) * t, (q.y + 0.5) * t, t * 0.48, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const head = a.tone === "blocked" ? a.text : a.affordable ? `${a.text} · ${a.cost} AP` : `${a.text} · needs ${a.cost} AP`;
+    this.drawText({ x: q.x, y: q.y - 0.62 }, head, color, 0.36);
+    if (a.modifiers.length > 0) this.drawText({ x: q.x, y: q.y - 0.25 }, a.modifiers.join(" · "), COLORS.miss, 0.28);
+  }
+
+  /** The odds from the hovered tile: a filled dot if the shot is affordable from there, a ring if not. */
+  private drawBadge(at: Pos, tone: Rating, affordable: boolean): void {
+    const { ctx, tile: t } = this;
+    const x = (at.x + 0.86) * t, y = (at.y + 0.14) * t, r = Math.max(3, t * 0.12);
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = COLORS.hpBack;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x, y, r - 1, 0, Math.PI * 2);
+    if (affordable) {
+      ctx.fillStyle = COLORS[tone];
+      ctx.fill();
+    } else {
+      ctx.strokeStyle = COLORS[tone];
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+
+  private drawHp(at: Pos, hp: number, max: number, party: boolean): void {
+    const { ctx, tile: t } = this;
+    const w = Math.round(t * 0.7), h = Math.max(3, Math.round(t * 0.08));
+    const x = Math.round((at.x + 0.5) * t - w / 2), y = Math.round(at.y * t + 2);
+    ctx.fillStyle = COLORS.hpBack;
+    ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+    ctx.fillStyle = party ? COLORS.clear : COLORS.hostile;
+    ctx.fillRect(x, y, Math.round((w * Math.max(0, hp)) / max), h);
   }
 
   /**
@@ -327,9 +571,9 @@ export class View {
   }
 
   /** AP left as a row of pips under a party unit (one pip per straight step). */
-  private drawAp(at: Pos, ap: number): void {
+  private drawAp(at: Pos, ap: number, max: number): void {
     const { ctx, tile: t } = this;
-    const pips = Math.ceil(MAX_AP / 2);
+    const pips = Math.ceil(max / 2);
     const full = Math.floor(ap / 2);
     const half = ap % 2 === 1;
     const size = Math.max(3, Math.round(t * 0.11));
@@ -349,11 +593,16 @@ export class View {
   }
 
   private drawLabel(p: Pos, text: string, color: string): void {
+    this.drawText({ x: p.x, y: p.y - 0.06 }, text, color, 0.36);
+  }
+
+  /** Shadowed text centred on a tile's column, its baseline at tile row `p.y` (fractional). */
+  private drawText(p: Pos, text: string, color: string, size: number): void {
     const { ctx, tile: t } = this;
-    ctx.font = `bold ${Math.round(t * 0.36)}px ui-sans-serif, system-ui, sans-serif`;
+    ctx.font = `bold ${Math.max(10, Math.round(t * size))}px ui-sans-serif, system-ui, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "bottom";
-    const x = (p.x + 0.5) * t, y = p.y * t - 2;
+    const x = (p.x + 0.5) * t, y = p.y * t;
     ctx.fillStyle = COLORS.costShadow;
     ctx.fillText(text, x + 1, y + 1);
     ctx.fillStyle = color;
@@ -370,9 +619,24 @@ export class View {
     ctx.globalAlpha = 1;
   }
 
-  private drawUnit(u: Unit, at: Pos, isLeader: boolean, isSelected: boolean): void {
+  private drawUnit(u: Unit, at: Pos, isLeader: boolean, isSelected: boolean, down: boolean): void {
     const { ctx, tile: t } = this;
     const cx = (at.x + 0.5) * t, cy = (at.y + 0.5) * t;
+    if (down) {
+      // Knocked out: a grey disc lying flat, with an X.
+      ctx.fillStyle = COLORS.down;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + t * 0.08, t * 0.38, t * 0.24, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = COLORS.label;
+      ctx.lineWidth = 2;
+      const r = t * 0.12;
+      ctx.beginPath();
+      ctx.moveTo(cx - r, cy + t * 0.08 - r); ctx.lineTo(cx + r, cy + t * 0.08 + r);
+      ctx.moveTo(cx + r, cy + t * 0.08 - r); ctx.lineTo(cx - r, cy + t * 0.08 + r);
+      ctx.stroke();
+      return;
+    }
     ctx.fillStyle = u.faction === "party" ? COLORS.party : COLORS.hostile;
     ctx.beginPath();
     if (u.kind === "dog") {

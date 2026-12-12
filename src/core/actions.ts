@@ -1,4 +1,4 @@
-import { endTurn, enemyAct, moveUnit } from "./combat";
+import { attackUnit, endTurn, enemyAct, moveUnit } from "./combat";
 import { advance, travelTo } from "./explore";
 import type { Pos } from "./grid";
 import type { GameState } from "./state";
@@ -15,6 +15,7 @@ import type { GameState } from "./state";
  *
  * Combat:
  * - `move`: the player moves one party unit along a path it can afford.
+ * - `attack`: a party unit attacks a hostile with its weapon.
  * - `endTurn`: the player hands the turn to the hostiles.
  * - `enemyAct`: the next hostile acts (the loop dispatches these one by one so each can be
  *   watched); after the last one, a new round starts.
@@ -23,14 +24,28 @@ export type Action =
   | { readonly type: "travelTo"; readonly to: Pos }
   | { readonly type: "advance" }
   | { readonly type: "move"; readonly unitId: string; readonly to: Pos }
+  | { readonly type: "attack"; readonly unitId: string; readonly targetId: string }
   | { readonly type: "endTurn" }
   | { readonly type: "enemyAct" };
 
+/**
+ * Applies one action. `events` on the result describes what this action did (hits,
+ * misses, a dog fleeing, the fight ending), for the screen to show; it is empty after any
+ * action that produced none.
+ */
 export function apply(state: GameState, action: Action): GameState {
+  if (state.outcome) return state; // game over: nothing more happens
+  const next = step(state, action);
+  if (next === state || next.events !== state.events || next.events.length === 0) return next;
+  return { ...next, events: [] };
+}
+
+function step(state: GameState, action: Action): GameState {
   switch (action.type) {
     case "travelTo": return travelTo(state, action.to);
     case "advance": return advance(state);
     case "move": return moveUnit(state, action.unitId, action.to);
+    case "attack": return attackUnit(state, action.unitId, action.targetId);
     case "endTurn": return endTurn(state);
     case "enemyAct": return enemyAct(state);
   }

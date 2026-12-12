@@ -1,8 +1,12 @@
 import { samePos, type Pos } from "./grid";
 import type { GridMap } from "./map";
+import type { WeaponId } from "./rules";
 
 export type Faction = "party" | "hostile";
 export type UnitKind = "human" | "dog";
+
+/** Enemy behaviour profiles (spec: Enemies). Only `pack` exists so far. */
+export type Profile = "pack";
 
 export interface Unit {
   readonly id: string;
@@ -10,6 +14,15 @@ export interface Unit {
   readonly faction: Faction;
   readonly kind: UnitKind;
   readonly pos: Pos;
+  readonly hp: number;
+  readonly maxHp: number;
+  readonly weapon: WeaponId;
+  /** Knocked out at 0 HP: lies where it fell, can't act, can't be targeted. Party only. */
+  readonly down: boolean;
+  /** How a hostile behaves; null for the party. */
+  readonly profile: Profile | null;
+  /** Which pack a `pack` hostile belongs to (they scatter together). */
+  readonly pack: string | null;
 }
 
 export type Side = "party" | "hostile";
@@ -23,7 +36,26 @@ export interface CombatState {
   readonly ap: Readonly<Record<string, number>>;
   /** Hostile ids that have already acted this enemy turn. */
   readonly acted: readonly string[];
+  /** Hostiles out of the fight (killed or fled), with their pack, for the scatter rule. */
+  readonly gone: readonly { readonly id: string; readonly pack: string | null }[];
 }
+
+/** What just happened, for the UI to show (hits, misses, the end of a fight). */
+export type CombatEvent =
+  | {
+      readonly type: "attack";
+      readonly attacker: string;
+      readonly target: string;
+      /** Where the target stood (it may be gone afterwards). */
+      readonly at: Pos;
+      readonly hit: boolean;
+      readonly damage: number;
+      /** The target was knocked out or killed by this attack. */
+      readonly down: boolean;
+    }
+  | { readonly type: "fled"; readonly unit: string; readonly at: Pos }
+  | { readonly type: "victory" }
+  | { readonly type: "defeat" };
 
 /**
  * The whole game, as plain JSON-serialisable data. Change it only through
@@ -41,6 +73,10 @@ export interface GameState {
   readonly route: readonly Pos[];
   /** The fight in progress, or null while exploring. */
   readonly combat: CombatState | null;
+  /** Set when the whole party is knocked out: the game is over and nothing more happens. */
+  readonly outcome: "defeat" | null;
+  /** Events from the most recent action that produced any (a new array each time). */
+  readonly events: readonly CombatEvent[];
 }
 
 export function unitById(state: GameState, id: string): Unit | undefined {

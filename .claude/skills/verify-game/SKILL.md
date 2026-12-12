@@ -53,12 +53,19 @@ Semicolon-separated, run in order:
   `JSON.stringify(__game.replay(__game.log)) === JSON.stringify(__game.state)` must be `true`.
 - `__game.dispatch(action)`: apply an action directly (all actions: `src/core/actions.ts`).
 - `__game.selected`: the party unit selected for commands in combat.
-- In combat: `tile:X:Y` on a party unit selects it, on a floor tile moves the selected unit;
-  `press:Space` ends the turn. The enemy turn plays out over a few seconds; wait it out
+- In combat: `tile:X:Y` on a party unit selects it, on a hostile attacks it with the
+  selected unit, on a floor tile moves the selected unit; `hover:X:Y` on a hostile shows the
+  attack preview. `press:Space` ends the turn. The enemy turn plays out over a few seconds; wait it out
   (`__game.state.combat.side` is back to `"party"` when it's done).
 - `__game.drawn()`: where each unit is drawn right now. Mid-walk the moving units must
   show fractional tiles (e.g. `y: 4.55`); whole numbers mid-walk mean animation broke
   and units are jumping tile to tile. Screenshots can't tell these apart.
+
+- `__game.state.events`: what the last action did (hits, misses, fled, victory, defeat).
+- Steps are split on `;`, so an `eval` can't contain one. For longer scripts, base64 the
+  code and define it once: `eval:(window.bot=new Function(atob('...')),1)`, then
+  `eval:bot()`. Dispatching a whole fight in one eval queues every hit text at once: wait
+  ~15 s before screenshotting the end.
 
 ## A good check
 

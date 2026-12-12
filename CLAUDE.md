@@ -40,7 +40,9 @@ Build order and progress: `docs/plan.md`.
   JSON-serialisable data; every change goes through `apply(state, action)` in
   `actions.ts`, which lists every action. No randomness, clock, DOM or drawing in here.
   Exploring is `explore.ts` (real-time walking is a stream of `advance` actions the game
-  loop dispatches); turn-based fights are `combat.ts`. Placeholder numbers live in `rules.ts`.
+  loop dispatches); turn-based fights are `combat.ts` (attack resolution and the odds rating in `attack.ts`).
+  An action's visible results (hits, misses, fled, victory) are in `state.events`, for the
+  screen to play. Placeholder numbers live in `rules.ts`.
 - `src/render/`: the only code that knows screen coordinates. `view.ts` draws the canvas
   (camera, pointer → tile, animations); `hud.ts` is the DOM overlay for combat;
   `camera-pad.ts` is the on-screen camera pad shown on touch devices when the map

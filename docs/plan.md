@@ -52,11 +52,23 @@ the turn.
 
 ### Step 3: attacks and the end of a fight
 
-- [ ] Melee for dogs, a placeholder weapon for the party; placeholder deterministic hit rule.
-- [ ] Odds indicator ("Clear shot / Risky / Long shot") updates live on hover.
-- [ ] Real *pack* behaviour profile.
-- [ ] Knock-out, victory, game over.
-- [ ] Replay test: the same action log always gives an identical final state.
+- [x] Melee for dogs, a placeholder weapon for the party; placeholder deterministic hit rule
+      (`core/attack.ts`, numbers in `core/rules.ts`): ranged hits when accuracy − distance −
+      cover ≥ a threshold; cover is directional. Dogs: 8 HP, 14 AP (faster than people);
+      tuned so a party that shoots sensibly barely wins and one that doesn't loses.
+- [x] Odds indicator: hovering a hostile shows the rating, modifiers and AP cost; hovering a
+      tile puts a badge on every hostile with the odds from there (a ring when the shot
+      couldn't be paid for after the move). Honest by construction: Clear always hits, Long
+      always misses (tested over every position around a target).
+- [x] Real *pack* behaviour profile: goes for the weakest standing unit, spreads around it,
+      bites with all its AP; scatters once half the pack is gone, and a dog that ends out of
+      the party's sight has fled.
+- [x] Knock-out, victory, game over. Knocked-out members get up on 1 HP after a victory
+      (lasting injuries come with the `knockout` milestone).
+- [x] Replay test: the same action log always gives an identical final state.
+- [x] On screen: HP bars, hit/miss texts and a tracer that play after the move that caused
+      them (HP drops when the hit plays), dead and fled dogs fade out, Victory notice,
+      game-over screen with Restart.
 
 **Done when:** the fight can be won and lost, and plays the same way twice.
 

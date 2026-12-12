@@ -1,11 +1,12 @@
 import { apply, planRoute, type Action } from "./core/actions";
-import { apOf, canAct, combatPath, nextEnemyMove } from "./core/combat";
+import { assessAttack } from "./core/attack";
+import { apOf, canAct, canAttack, combatPath, nextEnemyMove } from "./core/combat";
 import { samePos, type Pos } from "./core/grid";
 import { pathCost, reachable } from "./core/path";
-import { leader, unitAt, unitById, type GameState } from "./core/state";
+import { leader, unitAt, unitById, type GameState, type Unit } from "./core/state";
 import { CameraPad } from "./render/camera-pad";
 import { Hud } from "./render/hud";
-import { NO_PREVIEW, View, walkDuration, type Preview } from "./render/view";
+import { attackText, NO_PREVIEW, View, walkDuration, type AttackPreview, type OddsBadge, type Preview } from "./render/view";
 import { DEFAULT_SCENARIO, findScenario } from "./scenarios";
 import { buildState } from "./scenarios/types";
 
@@ -13,6 +14,8 @@ import { buildState } from "./scenarios/types";
 const ENEMY_PAUSE_MS = 250;
 /** Pause after the party's last possible move before the turn ends by itself. */
 const AUTO_END_PAUSE_MS = 400;
+/** How long the victory notice stays up. */
+const NOTICE_MS = 2500;
 
 const canvas = document.querySelector<HTMLCanvasElement>("#game");
 if (!canvas) throw new Error("Missing #game canvas");
@@ -40,6 +43,10 @@ let autoEndAt: number | null = null;
 let hover: Pos | null = null;
 let preview: Preview = NO_PREVIEW;
 let previewFor: { state: GameState; hover: Pos | null; selected: string | null } | null = null;
+/** What the HUD shows: the fight stays up until its last moves have played out on screen. */
+let hudState: GameState = state;
+/** A message shown over the map for a while once the moves before it have played out. */
+let notice: { text: string; from: number; until: number } | null = null;
 
 function dispatch(action: Action, now = performance.now(), paths?: ReadonlyMap<string, readonly Pos[]>): boolean {
   const before = state;
@@ -47,6 +54,11 @@ function dispatch(action: Action, now = performance.now(), paths?: ReadonlyMap<s
   if (state === before) return false;
   log.push(action);
   view.sync(state, now, paths);
+  if (state.events.length > 0) view.play(state.events, now);
+  if (state.events.some((e) => e.type === "victory")) {
+    const from = view.animationsEnd();
+    notice = { text: "Victory", from, until: from + NOTICE_MS };
+  }
   if (action.type === "advance") {
     // The leader's next step starts when this one ends on screen.
     nextStepAt = now + walkDuration(leader(before).pos, leader(state).pos);
@@ -103,18 +115,48 @@ function updatePreview(): void {
   }
   const ap = apOf(state, unit.id);
   const reach = reachable(state.map, unit.pos, ap, (p) => unitAt(state, p) !== undefined).map((r) => r.pos);
-  // Hovering a unit (to select it) shows no path.
-  const onUnit = hover !== null && unitAt(state, hover) !== undefined;
+  // Hovering a unit shows no path: a party unit is to select, a hostile to attack.
+  const onUnit = hover !== null ? unitAt(state, hover) : undefined;
   const path = hover && !onUnit ? combatPath(state, unit.id, hover) : null;
   const cost = path ? pathCost(unit.pos, path) : null;
+  const affordable = cost !== null && cost <= ap;
+  // The odds against every hostile from where the unit would stand.
+  const from = path && path.length > 0 && affordable ? hover! : unit.pos;
+  const apThere = ap - (from === unit.pos ? 0 : cost ?? 0);
   preview = {
     hover: onUnit ? null : hover,
     path,
     cost,
-    affordable: cost !== null && cost <= ap,
+    affordable,
     selected: unit.id,
     reach,
+    attack: onUnit?.faction === "hostile" ? attackPreview(unit, onUnit) : null,
+    odds: oddsFrom(unit, from, apThere),
   };
+}
+
+function attackPreview(attacker: Unit, target: Unit): AttackPreview {
+  const a = assessAttack(state.map, attacker, target);
+  const tone = a.blocker ? "blocked" : a.rating;
+  return {
+    attacker: attacker.id,
+    target: target.id,
+    tone,
+    text: attackText(tone, a.blocker),
+    modifiers: a.blocker ? [] : a.modifiers,
+    cost: a.weapon.apCost,
+    affordable: a.blocker === null && apOf(state, attacker.id) >= a.weapon.apCost,
+  };
+}
+
+function oddsFrom(unit: Unit, from: Pos, apThere: number): OddsBadge[] {
+  const out: OddsBadge[] = [];
+  for (const h of state.units) {
+    if (h.faction !== "hostile") continue;
+    const a = assessAttack(state.map, unit, h, from);
+    if (a.blocker === null) out.push({ target: h.id, tone: a.rating, affordable: apThere >= a.weapon.apCost });
+  }
+  return out;
 }
 
 function runEnemyTurn(now: number): void {
@@ -122,7 +164,7 @@ function runEnemyTurn(now: number): void {
   const move = nextEnemyMove(state);
   const paths = move && move.path.length > 0 ? new Map([[move.unitId, move.path]]) : undefined;
   dispatch({ type: "enemyAct" }, now, paths);
-  nextEnemyAt = (paths ? view.animationsEnd() : now) + ENEMY_PAUSE_MS;
+  nextEnemyAt = Math.max(now, view.animationsEnd()) + ENEMY_PAUSE_MS;
 }
 
 function frame(now: number): void {
@@ -131,7 +173,12 @@ function frame(now: number): void {
   runEnemyTurn(now);
   updatePreview();
   view.draw(state, now, preview);
-  hud.update(state, selected);
+  const settled = !view.animating(now);
+  if (state.combat || settled) hudState = state;
+  hud.update(hudState, selected, {
+    notice: notice && now >= notice.from && now < notice.until ? notice.text : null,
+    gameOver: state.outcome === "defeat" && settled,
+  });
   cameraPad.update(now);
   requestAnimationFrame(frame);
 }
@@ -167,11 +214,20 @@ function clickTile(t: Pos): void {
     return;
   }
   if (selected === null || view.animating(performance.now())) return;
+  if (clicked?.faction === "hostile") {
+    const me = unitById(state, selected);
+    if (me && canAttack(state, me, clicked)) dispatch({ type: "attack", unitId: selected, targetId: clicked.id });
+    return;
+  }
   const path = combatPath(state, selected, t);
   if (path) dispatch({ type: "move", unitId: selected, to: t }, performance.now(), new Map([[selected, path]]));
 }
 
-const hud = new Hud(document.querySelector<HTMLElement>("#hud")!, { onEndTurn: endTurn, onSelect: select });
+const hud = new Hud(document.querySelector<HTMLElement>("#hud")!, {
+  onEndTurn: endTurn,
+  onSelect: select,
+  onRestart: () => location.reload(),
+});
 const cameraPad = new CameraPad(document.querySelector<HTMLElement>("#camera-pad")!, view);
 
 function canvasPoint(e: PointerEvent): { x: number; y: number } {

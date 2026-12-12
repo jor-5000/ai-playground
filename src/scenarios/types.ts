@@ -1,9 +1,33 @@
 import type { TileKind } from "../core/map";
+import { KIND_DEFAULTS } from "../core/rules";
 import type { GameState, Unit } from "../core/state";
 
-/** A unit placed on a scenario layout by its single-character marker. */
-export interface UnitDef extends Omit<Unit, "pos"> {
-  readonly marker: string;
+type Defaulted = "pos" | "hp" | "maxHp" | "weapon" | "down" | "profile" | "pack";
+
+/**
+ * A unit placed on a scenario layout by its single-character marker. HP and weapon default
+ * by kind (core/rules.ts); hostile dogs default to the `pack` profile in one pack.
+ */
+export type UnitDef = Omit<Unit, Defaulted> &
+  Partial<Pick<Unit, "maxHp" | "weapon" | "profile" | "pack">> & {
+    readonly marker: string;
+  };
+
+function unitFromDef(def: UnitDef, pos: Unit["pos"]): Unit {
+  const { marker: _marker, ...u } = def;
+  const base = KIND_DEFAULTS[u.kind];
+  const maxHp = u.maxHp ?? base.maxHp;
+  const isPackDog = u.faction === "hostile" && u.kind === "dog";
+  return {
+    ...u,
+    pos,
+    hp: maxHp,
+    maxHp,
+    weapon: u.weapon ?? base.weapon,
+    down: false,
+    profile: u.profile ?? (isPackDog ? "pack" : null),
+    pack: u.pack ?? (isPackDog ? "pack" : null),
+  };
 }
 
 export interface ScenarioDef {
@@ -39,8 +63,7 @@ export function buildState(def: ScenarioDef): GameState {
       const u = byMarker.get(ch);
       if (!u) throw new Error(`${def.id}: unknown character '${ch}' at (${x}, ${y})`);
       tiles.push("floor");
-      const { marker: _marker, ...unit } = u;
-      units.push({ ...unit, pos: { x, y } });
+      units.push(unitFromDef(u, { x, y }));
     });
   });
 
@@ -59,5 +82,7 @@ export function buildState(def: ScenarioDef): GameState {
     destination: null,
     route: [],
     combat: null,
+    outcome: null,
+    events: [],
   };
 }
