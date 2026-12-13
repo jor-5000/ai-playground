@@ -2,7 +2,7 @@ import type { Pos } from "./grid";
 import { hasLineOfSight } from "./los";
 import { tileAt, type GridMap } from "./map";
 import { canStep } from "./path";
-import { CLEAR_MARGIN, COVER_PENALTY, HIT_THRESHOLD, LONG_MARGIN, WEAPONS, type Weapon } from "./rules";
+import { CLEAR_MARGIN, COVER_PENALTY, HIT_THRESHOLD, KIND_DEFAULTS, LONG_MARGIN, WEAPONS, type Weapon, type WeaponId } from "./rules";
 import type { Unit } from "./state";
 
 // Attack resolution (spec: Attack resolution). An attack is a pure function of the
@@ -33,7 +33,7 @@ export function coverAgainst(map: GridMap, from: Pos, target: Pos): Cover {
   return cover;
 }
 
-export type Blocker = "out-of-range" | "no-line-of-sight";
+export type Blocker = "out-of-range" | "no-line-of-sight" | "empty";
 
 export interface Assessment {
   readonly weapon: Weapon;
@@ -51,13 +51,29 @@ export function distance(a: Pos, b: Pos): number {
   return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 }
 
+/** The weapons a unit can attack with: its own, plus its kind's melee fallback. */
+export function weaponsOf(u: Unit): WeaponId[] {
+  const fallback = KIND_DEFAULTS[u.kind].melee;
+  return fallback === null || fallback === u.weapon ? [u.weapon] : [u.weapon, fallback];
+}
+
 /**
- * How an attack by `attacker` on `target` would go if made from `from` (default: where the
- * attacker stands). Doesn't check AP or whose turn it is.
+ * How an attack by `attacker` on `target` with `weaponId` (default: its own weapon) would go
+ * if made from `from` (default: where the attacker stands). Doesn't check AP or whose turn
+ * it is. A firearm with an empty magazine is blocked.
  */
-export function assessAttack(map: GridMap, attacker: Unit, target: Unit, from: Pos = attacker.pos): Assessment {
-  const weapon = WEAPONS[attacker.weapon];
+export function assessAttack(
+  map: GridMap,
+  attacker: Unit,
+  target: Unit,
+  from: Pos = attacker.pos,
+  weaponId: WeaponId = attacker.weapon,
+): Assessment {
+  const weapon = WEAPONS[weaponId];
   const dist = distance(from, target.pos);
+  if (weapon.ammo !== null && weaponId === attacker.weapon && attacker.loaded === 0) {
+    return { weapon, blocker: "empty", hit: false, rating: "long", modifiers: ["empty"] };
+  }
 
   if (weapon.melee) {
     // Adjacent, and not reaching diagonally past a wall corner.

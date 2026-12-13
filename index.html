@@ -33,6 +33,14 @@
     .hud-name { font-weight: 700; }
     .hud-ap { font-variant-numeric: tabular-nums; color: #ffd479; }
     .hud-hp { font-variant-numeric: tabular-nums; color: #6fd08c; }
+    .hud-gear { display: flex; gap: 4px; align-items: center; margin-top: 2px; font-size: 13px; }
+    .hud-gear button {
+      font: inherit; font-weight: 700; padding: 1px 6px; border-radius: 4px; border: 0; cursor: pointer;
+      background: rgba(255, 255, 255, 0.14); color: #e8e8e8;
+    }
+    .hud-gear button:disabled { opacity: 0.35; cursor: default; }
+    .hud-ammo { font-variant-numeric: tabular-nums; color: #b8bec5; white-space: nowrap; }
+    .hud-ammo.empty { color: #ff5a5a; }
     .hud-unit.down { opacity: 0.6; cursor: default; }
     .hud-down { color: #ff5a5a; }
     .hud-notice {

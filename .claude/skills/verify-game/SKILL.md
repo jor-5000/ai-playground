@@ -55,7 +55,9 @@ Semicolon-separated, run in order:
 - `__game.selected`: the party unit selected for commands in combat.
 - In combat: `tile:X:Y` on a party unit selects it, on a hostile attacks it with the
   selected unit, on a floor tile moves the selected unit; `hover:X:Y` on a hostile shows the
-  attack preview. `press:Space` ends the turn. The enemy turn plays out over a few seconds; wait it out
+  attack preview. `press:Space` ends the turn, `press:KeyR` reloads the selected unit,
+  `press:KeyQ` switches it between its gun and melee. Actions dispatched by hand need the
+  weapon: `{type:"attack", unitId, targetId, weapon:"pistol"}`. The enemy turn plays out over a few seconds; wait it out
   (`__game.state.combat.side` is back to `"party"` when it's done).
 - `__game.drawn()`: where each unit is drawn right now. Mid-walk the moving units must
   show fractional tiles (e.g. `y: 4.55`); whole numbers mid-walk mean animation broke

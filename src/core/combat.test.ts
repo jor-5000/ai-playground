@@ -4,7 +4,7 @@ import { apply, type Action } from "./actions";
 import { DEFAULT_SCENARIO } from "../scenarios";
 import { apOf, canAct, canAttack, combatOptions, nextEnemyMove, spotted, startCombat } from "./combat";
 import { hasLineOfSight, lineTiles } from "./los";
-import { KIND_DEFAULTS, MAX_AP, WEAPONS } from "./rules";
+import { KIND_DEFAULTS, MAX_AP, WEAPONS, type WeaponId } from "./rules";
 import { unitById, type GameState } from "./state";
 
 const PARTY: ScenarioDef["units"] = [
@@ -176,7 +176,7 @@ describe("turns", () => {
     const s0 = inCombat(["21.a...."], { x: 2, y: 0 });
     const s = run(s0, [{ type: "endTurn" }]);
     const bites = Math.floor(KIND_DEFAULTS.dog.maxAp / WEAPONS.bite.apCost);
-    expect(nextEnemyMove(s)).toMatchObject({ unitId: "dog-a", path: [], attacks: Array(bites).fill("lead") });
+    expect(nextEnemyMove(s)).toMatchObject({ unitId: "dog-a", path: [], steps: Array(bites).fill({ type: "attack", target: "lead", weapon: "bite" }) });
   });
 
   it("a whole fight replays identically", () => {
@@ -200,7 +200,9 @@ const withUnits = (s: GameState, patch: Record<string, Partial<GameState["units"
   ...s,
   units: s.units.map((u) => (patch[u.id] ? { ...u, ...patch[u.id] } : u)),
 });
-const attack = (unitId: string, targetId: string): Action => ({ type: "attack", unitId, targetId });
+const attack = (unitId: string, targetId: string, weapon: WeaponId = "pistol"): Action => ({
+  type: "attack", unitId, targetId, weapon,
+});
 
 describe("attacks", () => {
   it("a hit spends AP and deals damage; the last hostile down wins the fight", () => {
@@ -209,7 +211,7 @@ describe("attacks", () => {
     const s1 = apply(s0, attack("lead", "dog-a"));
     expect(apOf(s1, "lead")).toBe(MAX_AP - WEAPONS.pistol.apCost);
     expect(unitById(s1, "dog-a")!.hp).toBe(twoShots - WEAPONS.pistol.damage);
-    expect(s1.events).toEqual([expect.objectContaining({ type: "attack", hit: true, down: false })]);
+    expect(s1.events).toEqual([expect.objectContaining({ type: "attack", hit: true, effect: null })]);
     const s2 = apply(s1, attack("lead", "dog-a"));
     expect(unitById(s2, "dog-a")).toBeUndefined();
     expect(s2.combat).toBeNull();
@@ -238,11 +240,11 @@ describe("knock-out, defeat and victory", () => {
   it("dogs go for the weakest; the party is beaten when everyone is down", () => {
     const s0 = withUnits(startCombat(build(["a1.", "b2."])), { lead: { hp: 2 }, comp: { hp: 3 } });
     const s1 = apply(apply(s0, { type: "endTurn" }), { type: "enemyAct" });
-    expect(unitById(s1, "lead")).toMatchObject({ hp: 0, down: true }); // weakest first
+    expect(unitById(s1, "lead")).toMatchObject({ hp: 0, condition: "down" }); // weakest first
     expect(s1.outcome).toBeNull();
     expect(combatOptions(s1, "lead")).toEqual([]); // knocked out: can't act
     const s2 = apply(s1, { type: "enemyAct" });
-    expect(unitById(s2, "comp")!.down).toBe(true);
+    expect(unitById(s2, "comp")!.condition).toBe("down");
     expect(s2.outcome).toBe("defeat");
     expect(s2.events.at(-1)).toEqual({ type: "defeat" });
     expect(apply(s2, { type: "enemyAct" })).toBe(s2); // nothing happens after the end
@@ -250,14 +252,14 @@ describe("knock-out, defeat and victory", () => {
 
   it("knocked-out units can't be attacked, and get up after a victory", () => {
     const s0 = withUnits(startCombat(build(["12..a....."])), {
-      comp: { hp: 0, down: true },
+      comp: { hp: 0, condition: "down" },
       "dog-a": { hp: WEAPONS.pistol.damage },
     });
     const dog = unitById(s0, "dog-a")!;
     expect(dog).toBeDefined();
     const s1 = apply(s0, attack("lead", "dog-a"));
     expect(s1.combat).toBeNull();
-    expect(unitById(s1, "comp")).toMatchObject({ down: false, hp: 1 });
+    expect(unitById(s1, "comp")).toMatchObject({ condition: "standing", hp: 1 });
   });
 });
 
@@ -269,7 +271,7 @@ describe("the pack", () => {
     expect(unitById(s1, "dog-a")).toBeUndefined();
     expect(s1.combat).not.toBeNull();
     const s2 = apply(s1, { type: "endTurn" });
-    expect(nextEnemyMove(s2)).toMatchObject({ unitId: "dog-b", fleeing: true, attacks: [] });
+    expect(nextEnemyMove(s2)).toMatchObject({ unitId: "dog-b", fleeing: true, steps: [] });
     const s3 = apply(s2, { type: "enemyAct" });
     expect(unitById(s3, "dog-b")).toBeUndefined();
     expect(s3.events.map((e) => e.type)).toEqual(["fled", "victory"]);

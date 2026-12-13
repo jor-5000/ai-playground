@@ -1,6 +1,7 @@
 import { apply, planRoute, type Action } from "./core/actions";
-import { assessAttack } from "./core/attack";
-import { apOf, canAct, canAttack, combatPath, nextEnemyMove } from "./core/combat";
+import { assessAttack, weaponsOf } from "./core/attack";
+import { apOf, canAct, canAttack, combatPath, isStanding, nextEnemyMove } from "./core/combat";
+import { WEAPONS, type WeaponId } from "./core/rules";
 import { samePos, type Pos } from "./core/grid";
 import { pathCost, reachable } from "./core/path";
 import { leader, unitAt, unitById, type GameState, type Unit } from "./core/state";
@@ -36,13 +37,16 @@ const view = new View(canvas);
 // Input-only state: which party unit the player is commanding in combat. Not part of the
 // game state, because it changes nothing in the rules.
 let selected: string | null = null;
+/** Party units switched to their melee fallback (input state: which weapon a click uses). */
+const meleeMode = new Set<string>();
+let modeVersion = 0;
 
 let nextStepAt = 0;
 let nextEnemyAt = 0;
 let autoEndAt: number | null = null;
 let hover: Pos | null = null;
 let preview: Preview = NO_PREVIEW;
-let previewFor: { state: GameState; hover: Pos | null; selected: string | null } | null = null;
+let previewFor: { state: GameState; hover: Pos | null; selected: string | null; mode: number } | null = null;
 /** What the HUD shows: the fight stays up until its last moves have played out on screen. */
 let hudState: GameState = state;
 /** A message shown over the map for a while once the moves before it have played out. */
@@ -54,7 +58,7 @@ function dispatch(action: Action, now = performance.now(), paths?: ReadonlyMap<s
   if (state === before) return false;
   log.push(action);
   view.sync(state, now, paths);
-  if (state.events.length > 0) view.play(state.events, now);
+  if (state.events.length > 0) view.play(state, state.events, now);
   if (state.events.some((e) => e.type === "victory")) {
     const from = view.animationsEnd();
     notice = { text: "Victory", from, until: from + NOTICE_MS };
@@ -101,8 +105,11 @@ function autoEndTurn(now: number): void {
 }
 
 function updatePreview(): void {
-  if (previewFor && previewFor.state === state && previewFor.hover === hover && previewFor.selected === selected) return;
-  previewFor = { state, hover, selected };
+  if (
+    previewFor && previewFor.state === state && previewFor.hover === hover && previewFor.selected === selected &&
+    previewFor.mode === modeVersion
+  ) return;
+  previewFor = { state, hover, selected, mode: modeVersion };
   const c = state.combat;
   if (!c) {
     preview = { ...NO_PREVIEW, hover, path: hover ? planRoute(state, hover) : null };
@@ -130,20 +137,29 @@ function updatePreview(): void {
     affordable,
     selected: unit.id,
     reach,
-    attack: onUnit?.faction === "hostile" ? attackPreview(unit, onUnit) : null,
+    attack: onUnit?.faction === "hostile" && isStanding(onUnit) ? attackPreview(unit, onUnit) : null,
     odds: oddsFrom(unit, from, apThere),
   };
 }
 
+/** The weapon a click on a hostile attacks with: the unit's own, or its melee fallback. */
+function weaponFor(u: Unit): WeaponId {
+  if (!meleeMode.has(u.id)) return u.weapon;
+  return weaponsOf(u).find((w) => WEAPONS[w].melee) ?? u.weapon;
+}
+
 function attackPreview(attacker: Unit, target: Unit): AttackPreview {
-  const a = assessAttack(state.map, attacker, target);
+  const weapon = weaponFor(attacker);
+  const a = assessAttack(state.map, attacker, target, attacker.pos, weapon);
   const tone = a.blocker ? "blocked" : a.rating;
+  const modifiers = a.blocker ? [] : [...a.modifiers];
+  if (a.weapon.subdues && target.kind === "human") modifiers.push("subdues");
   return {
     attacker: attacker.id,
     target: target.id,
     tone,
-    text: attackText(tone, a.blocker),
-    modifiers: a.blocker ? [] : a.modifiers,
+    text: attackText(tone, a.blocker, a.weapon),
+    modifiers: [a.weapon.name, ...modifiers],
     cost: a.weapon.apCost,
     affordable: a.blocker === null && apOf(state, attacker.id) >= a.weapon.apCost,
   };
@@ -151,9 +167,10 @@ function attackPreview(attacker: Unit, target: Unit): AttackPreview {
 
 function oddsFrom(unit: Unit, from: Pos, apThere: number): OddsBadge[] {
   const out: OddsBadge[] = [];
+  const weapon = weaponFor(unit);
   for (const h of state.units) {
-    if (h.faction !== "hostile") continue;
-    const a = assessAttack(state.map, unit, h, from);
+    if (h.faction !== "hostile" || !isStanding(h)) continue;
+    const a = assessAttack(state.map, unit, h, from, weapon);
     if (a.blocker === null) out.push({ target: h.id, tone: a.rating, affordable: apThere >= a.weapon.apCost });
   }
   return out;
@@ -176,15 +193,30 @@ function frame(now: number): void {
   const settled = !view.animating(now);
   if (state.combat || settled) hudState = state;
   hud.update(hudState, selected, {
+    melee: meleeMode,
     notice: notice && now >= notice.from && now < notice.until ? notice.text : null,
     gameOver: state.outcome === "defeat" && settled,
   });
+  view.setBottomInset(hud.coveredBottom(), "hud");
   cameraPad.update(now);
   requestAnimationFrame(frame);
 }
 
 function endTurn(): void {
   if (dispatch({ type: "endTurn" })) nextEnemyAt = performance.now() + ENEMY_PAUSE_MS;
+}
+
+function reload(unitId = selected): void {
+  if (unitId === null || view.animating(performance.now())) return;
+  dispatch({ type: "reload", unitId });
+}
+
+/** Switches a party unit between its own weapon and its melee fallback. */
+function switchWeapon(unitId = selected): void {
+  if (unitId === null) return;
+  if (meleeMode.has(unitId)) meleeMode.delete(unitId);
+  else meleeMode.add(unitId);
+  modeVersion++;
 }
 
 function select(unitId: string): void {
@@ -216,7 +248,10 @@ function clickTile(t: Pos): void {
   if (selected === null || view.animating(performance.now())) return;
   if (clicked?.faction === "hostile") {
     const me = unitById(state, selected);
-    if (me && canAttack(state, me, clicked)) dispatch({ type: "attack", unitId: selected, targetId: clicked.id });
+    const weapon = me ? weaponFor(me) : null;
+    if (me && weapon && canAttack(state, me, clicked, weapon)) {
+      dispatch({ type: "attack", unitId: selected, targetId: clicked.id, weapon });
+    }
     return;
   }
   const path = combatPath(state, selected, t);
@@ -226,6 +261,8 @@ function clickTile(t: Pos): void {
 const hud = new Hud(document.querySelector<HTMLElement>("#hud")!, {
   onEndTurn: endTurn,
   onSelect: select,
+  onReload: (id) => reload(id),
+  onSwitchWeapon: (id) => switchWeapon(id),
   onRestart: () => location.reload(),
 });
 const cameraPad = new CameraPad(document.querySelector<HTMLElement>("#camera-pad")!, view);
@@ -254,6 +291,10 @@ addEventListener("keydown", (e) => {
   } else if (e.code === "Tab") {
     e.preventDefault();
     cycleSelection();
+  } else if (e.code === "KeyR") {
+    reload();
+  } else if (e.code === "KeyQ") {
+    switchWeapon();
   }
 });
 

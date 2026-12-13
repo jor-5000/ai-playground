@@ -1,17 +1,24 @@
-// The combat HUD: a banner saying whose turn it is, each party unit's HP and AP, the End
-// turn button, a notice when a fight is won, and the game-over screen. Plain DOM over the
-// canvas; the combat parts are hidden while exploring.
+// The combat HUD: a banner saying whose turn it is; for each party unit its HP, AP, weapon
+// and ammo, with a weapon switch and a Reload button; the End turn button; a notice when a
+// fight is won; and the game-over screen. Plain DOM over the canvas; the combat parts are
+// hidden while exploring.
 
-import { maxApOf } from "../core/combat";
-import { unitById, type GameState } from "../core/state";
+import { weaponsOf } from "../core/attack";
+import { canReload, isStanding, maxApOf, spareRounds } from "../core/combat";
+import { RELOAD_AP, WEAPONS } from "../core/rules";
+import { unitById, type GameState, type Unit } from "../core/state";
 
 export interface HudHandlers {
   onEndTurn: () => void;
   onSelect: (unitId: string) => void;
+  onReload: (unitId: string) => void;
+  onSwitchWeapon: (unitId: string) => void;
   onRestart: () => void;
 }
 
 export interface HudExtras {
+  /** Party units switched to their melee fallback. */
+  readonly melee: ReadonlySet<string>;
   /** A short message over the map ("Victory"), or null. */
   readonly notice: string | null;
   /** Show the game-over screen. */
@@ -51,16 +58,49 @@ export class Hud {
     this.endTurn.addEventListener("click", () => handlers.onEndTurn());
     root.querySelector(".hud-restart")!.addEventListener("click", () => handlers.onRestart());
     this.roster.addEventListener("click", (e) => {
-      const row = (e.target as HTMLElement).closest<HTMLElement>("[data-unit]");
-      if (row?.dataset.unit) handlers.onSelect(row.dataset.unit);
+      const el = e.target as HTMLElement;
+      const row = el.closest<HTMLElement>("[data-unit]");
+      const id = row?.dataset.unit;
+      if (!id) return;
+      if (el.closest(".hud-reload")) handlers.onReload(id);
+      else if (el.closest(".hud-weapon")) handlers.onSwitchWeapon(id);
+      handlers.onSelect(id);
     });
+  }
+
+  /** Screen height the combat panel covers at the bottom, in CSS px (0 when hidden). */
+  coveredBottom(): number {
+    return this.panel.hidden ? 0 : window.innerHeight - this.panel.getBoundingClientRect().top;
+  }
+
+  /** The active weapon (click or Q to switch), its magazine and spare ammo, and Reload. */
+  private weaponLine(state: GameState, u: Unit, melee: boolean, yours: boolean): string {
+    const gun = WEAPONS[u.weapon];
+    const fallback = weaponsOf(u).find((w) => WEAPONS[w].melee && w !== u.weapon);
+    const active = melee && fallback ? WEAPONS[fallback] : gun;
+    const switchable = fallback !== undefined;
+    const ammo = gun.ammo === null
+      ? ""
+      : `<span class="hud-ammo${u.loaded === 0 ? " empty" : ""}">${u.loaded}/${gun.magazine} · ${gun.ammo} ${spareRounds(state, u)}</span>`;
+    const reload = gun.ammo === null
+      ? ""
+      : `<button class="hud-reload" type="button" ${yours && canReload(state, u) ? "" : "disabled"}
+          title="Reload (R) · ${RELOAD_AP} AP">Reload</button>`;
+    return `<span class="hud-gear">
+        <button class="hud-weapon" type="button" ${switchable ? "" : "disabled"}
+          title="Switch weapon (Q)">${active.name}</button>
+        ${ammo}${reload}
+      </span>`;
   }
 
   update(state: GameState, selected: string | null, extras: HudExtras): void {
     const c = state.combat;
     const party = state.party.map((id) => unitById(state, id));
     // Rebuild only when something shown changed.
-    const key = JSON.stringify([c, selected, extras, party.map((u) => [u?.hp, u?.down])]);
+    const key = JSON.stringify([
+      c, selected, extras.notice, extras.gameOver, [...extras.melee], state.ammo,
+      party.map((u) => [u?.hp, u?.condition, u?.loaded]),
+    ]);
     if (key === this.last) return;
     this.last = key;
 
@@ -83,14 +123,16 @@ export class Hud {
         if (!u) return "";
         const ap = c.ap[u.id] ?? 0;
         const sel = u.id === selected ? " selected" : "";
-        const down = u.down ? " down" : "";
-        const status = u.down
+        const out = !isStanding(u);
+        const status = out
           ? `<span class="hud-down">Knocked out</span>`
           : `<span class="hud-ap">${ap}/${maxApOf(u)} AP</span>`;
-        return `<div class="hud-unit${sel}${down}" data-unit="${u.id}">
+        const yours = c.side === "party" && !state.outcome && !out;
+        return `<div class="hud-unit${sel}${out ? " down" : ""}" data-unit="${u.id}">
           <span class="hud-name">${u.name}</span>
           <span class="hud-hp">${u.hp}/${u.maxHp} HP</span>
           ${status}
+          ${this.weaponLine(state, u, extras.melee.has(u.id), yours)}
         </div>`;
       })
       .join("");

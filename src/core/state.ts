@@ -1,12 +1,24 @@
 import { samePos, type Pos } from "./grid";
 import type { GridMap } from "./map";
-import type { WeaponId } from "./rules";
+import type { AmmoType, WeaponId } from "./rules";
 
 export type Faction = "party" | "hostile";
 export type UnitKind = "human" | "dog";
 
-/** Enemy behaviour profiles (spec: Enemies). Only `pack` exists so far. */
-export type Profile = "pack";
+/**
+ * Enemy behaviour profiles (spec: Enemies).
+ * - `pack`: surrounds the weakest unit, scatters when half the pack is gone.
+ * - `gunman`: uses cover, keeps distance, retreats when hurt.
+ * - `coward`: a gunman that surrenders when hurt.
+ */
+export type Profile = "pack" | "gunman" | "coward";
+
+/**
+ * Whether a unit is in the fight. Party members at 0 HP are knocked out (`down`). Hostiles
+ * at 0 HP are removed (killed), unless subdued by a melee hit; a coward can surrender.
+ * Subdued and surrendered units stay on the map, out of the fight.
+ */
+export type Condition = "standing" | "down" | "subdued" | "surrendered";
 
 export interface Unit {
   readonly id: string;
@@ -16,9 +28,13 @@ export interface Unit {
   readonly pos: Pos;
   readonly hp: number;
   readonly maxHp: number;
+  /** The unit's main weapon; humans also always have a melee fallback (rules.ts). */
   readonly weapon: WeaponId;
-  /** Knocked out at 0 HP: lies where it fell, can't act, can't be targeted. Party only. */
-  readonly down: boolean;
+  /** Rounds in the weapon's magazine (0 for weapons without ammo). */
+  readonly loaded: number;
+  /** Spare rounds a hostile carries for reloading; null for the party, who share `GameState.ammo`. */
+  readonly reserve: number | null;
+  readonly condition: Condition;
   /** How a hostile behaves; null for the party. */
   readonly profile: Profile | null;
   /** Which pack a `pack` hostile belongs to (they scatter together). */
@@ -40,19 +56,23 @@ export interface CombatState {
   readonly gone: readonly { readonly id: string; readonly pack: string | null }[];
 }
 
+/** What a hit did to its target beyond the damage. */
+export type AttackEffect = "knocked-out" | "killed" | "subdued" | "surrendered";
+
 /** What just happened, for the UI to show (hits, misses, the end of a fight). */
 export type CombatEvent =
   | {
       readonly type: "attack";
       readonly attacker: string;
       readonly target: string;
+      readonly weapon: WeaponId;
       /** Where the target stood (it may be gone afterwards). */
       readonly at: Pos;
       readonly hit: boolean;
       readonly damage: number;
-      /** The target was knocked out or killed by this attack. */
-      readonly down: boolean;
+      readonly effect: AttackEffect | null;
     }
+  | { readonly type: "reload"; readonly unit: string; readonly rounds: number }
   | { readonly type: "fled"; readonly unit: string; readonly at: Pos }
   | { readonly type: "victory" }
   | { readonly type: "defeat" };
@@ -73,9 +93,14 @@ export interface GameState {
   readonly route: readonly Pos[];
   /** The fight in progress, or null while exploring. */
   readonly combat: CombatState | null;
+  /**
+   * The party's spare ammo by type, for reloading. A slice of the shared inventory pool
+   * (spec: Inventory), which comes with the `loot-pressure` milestone.
+   */
+  readonly ammo: Readonly<Partial<Record<AmmoType, number>>>;
   /** Set when the whole party is knocked out: the game is over and nothing more happens. */
   readonly outcome: "defeat" | null;
-  /** Events from the most recent action that produced any (a new array each time). */
+  /** What the most recent action did; empty when it did nothing worth showing. */
   readonly events: readonly CombatEvent[];
 }
 

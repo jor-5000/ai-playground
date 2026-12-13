@@ -56,7 +56,7 @@ export class CameraPad {
     const show = touchFirst.matches && this.view.mapOverflows();
     this.root.hidden = !show;
     // Keep the map out from under the pad (and the combat panel below it) where there's room.
-    this.view.setBottomInset(show ? window.innerHeight - this.root.getBoundingClientRect().top : 0);
+    this.view.setBottomInset(show ? window.innerHeight - this.root.getBoundingClientRect().top : 0, "camera-pad");
     if (!show) {
       this.held = null;
       return;

@@ -7,7 +7,8 @@ import type { Rating } from "../core/attack";
 import { maxApOf } from "../core/combat";
 import type { Pos } from "../core/grid";
 import { tileAt } from "../core/map";
-import { leader, type CombatEvent, type GameState, type Unit } from "../core/state";
+import type { Weapon } from "../core/rules";
+import { leader, type CombatEvent, type Condition, type GameState, type Unit } from "../core/state";
 
 const COLORS = {
   background: "#17191b",
@@ -34,6 +35,9 @@ const COLORS = {
   blocked: "#ff5a5a",
   hpBack: "rgba(0, 0, 0, 0.6)",
   down: "#5b6168",
+  subdued: "#7a4a3a",
+  flag: "#f2f2f2",
+  reload: "#ffd479",
   damage: "#ffffff",
   miss: "#b8bec5",
   tracer: "rgba(255, 255, 255, 0.85)",
@@ -90,9 +94,12 @@ export interface OddsBadge {
   readonly affordable: boolean;
 }
 
-export function attackText(tone: Tone, blocker: string | null): string {
-  if (tone === "blocked") return blocker === "out-of-range" ? "Out of range" : "No line of sight";
-  return RATING_TEXT[tone];
+export function attackText(tone: Tone, blocker: string | null, weapon: Weapon): string {
+  if (tone === "blocked") {
+    if (blocker === "empty") return "Empty: reload (R)";
+    return blocker === "out-of-range" ? (weapon.melee ? "Out of reach" : "Out of range") : "No line of sight";
+  }
+  return weapon.melee ? "Melee" : RATING_TEXT[tone];
 }
 
 /** Text rising from a tile after something happened there. */
@@ -156,8 +163,8 @@ export class View {
   private manual: { x: number; y: number } | null = null;
   private worldW = 0;
   private worldH = 0;
-  /** Screen space at the bottom kept clear for on-screen controls, in CSS px. */
-  private bottomInset = 0;
+  /** Screen space at the bottom kept clear for on-screen controls, in CSS px, by who asked. */
+  private readonly insets = new Map<string, number>();
   private readonly anims = new Map<string, Anim>();
   private readonly shown = new Map<string, Pos>(); // last tile each unit was seen on
   private readonly lastUnits = new Map<string, Unit>();
@@ -221,22 +228,30 @@ export class View {
 
   /**
    * Shows what an action did, once the moves it caused have played out: hits and misses
-   * rise from their targets one after another, a dog that fled says so. Call after `sync`.
+   * rise from their targets one after another (with what they did: "Down", "Subdued",
+   * "Surrenders"), reloads say so, a dog that fled says so. Call after `sync`.
    */
-  play(events: readonly CombatEvent[], now: number): void {
+  play(state: GameState, events: readonly CombatEvent[], now: number): void {
     let at = Math.max(now, this.movesEnd());
+    const note = (pos: Pos, text: string, color: string, start: number): void => {
+      this.floats.push({ at: pos, text, color, start, target: null, damage: 0, from: null });
+    };
     for (const e of events) {
       if (e.type === "attack") {
         const text = e.hit ? `−${e.damage}` : "Miss";
         this.floats.push({
           at: e.at, text, color: e.hit ? COLORS.damage : COLORS.miss, start: at,
-          target: e.hit ? e.target : null, damage: e.damage, from: e.attacker,
+          target: e.target, damage: e.damage, from: e.attacker,
         });
         const ghost = this.ghosts.get(e.target);
-        if (e.down && ghost) ghost.fadeFrom = at + TRACER_MS;
-        if (e.down && !ghost) {
-          this.floats.push({ at: e.at, text: "Down", color: COLORS.long, start: at + 250, target: null, damage: 0, from: null });
-        }
+        if (e.effect === "killed" && ghost) ghost.fadeFrom = at + TRACER_MS;
+        if (e.effect === "knocked-out") note(e.at, "Down", COLORS.long, at + 250);
+        if (e.effect === "subdued") note(e.at, "Subdued", COLORS.miss, at + 250);
+        if (e.effect === "surrendered") note(e.at, "Surrenders", COLORS.flag, at + 250);
+        at += HIT_GAP_MS;
+      } else if (e.type === "reload") {
+        const u = state.units.find((x) => x.id === e.unit);
+        if (u) note(u.pos, "Reload", COLORS.reload, at);
         at += HIT_GAP_MS;
       } else if (e.type === "fled") {
         const ghost = this.ghosts.get(e.unit);
@@ -314,14 +329,17 @@ export class View {
 
     const leadId = state.party[0];
     const fighting = state.combat !== null;
-    // Knocked-out units underneath the standing ones.
-    const order = [...state.units].sort((a, b) => Number(b.down) - Number(a.down));
-    for (const u of order) {
+    // Units out of the fight underneath the standing ones.
+    const shown = state.units.map((u) => ({ u, condition: this.shownCondition(u, now) }));
+    shown.sort((a, b) => Number(b.condition !== "standing") - Number(a.condition !== "standing"));
+    for (const { u, condition } of shown) {
       const at = this.displayPos(u, now);
       const hp = this.shownHp(u, now);
-      this.drawUnit(u, at, u.id === leadId, u.id === preview.selected, u.down && hp === 0);
-      if (fighting || hp < u.maxHp) this.drawHp(at, hp, u.maxHp, u.faction === "party");
-      if (fighting && u.faction === "party" && !u.down) this.drawAp(at, state.combat?.ap[u.id] ?? 0, maxApOf(u));
+      this.drawUnit(u, at, u.id === leadId, u.id === preview.selected, condition);
+      if ((fighting || hp < u.maxHp) && condition !== "subdued") this.drawHp(at, hp, u.maxHp, u.faction === "party");
+      if (fighting && u.faction === "party" && condition === "standing") {
+        this.drawAp(at, state.combat?.ap[u.id] ?? 0, maxApOf(u));
+      }
     }
     this.drawGhosts(now);
 
@@ -347,6 +365,12 @@ export class View {
     return Math.min(u.maxHp, hp);
   }
 
+  /** Condition as drawn: still standing until the hit that changed it plays. */
+  private shownCondition(u: Unit, now: number): Condition {
+    if (u.condition === "standing") return u.condition;
+    return this.floats.some((f) => f.target === u.id && f.start > now) ? "standing" : u.condition;
+  }
+
   private drawGhosts(now: number): void {
     const { ctx } = this;
     for (const [id, g] of this.ghosts) {
@@ -357,7 +381,7 @@ export class View {
       }
       ctx.globalAlpha = Math.max(0, Math.min(1, 1 - fade));
       const at = this.displayPos(g.unit, now);
-      this.drawUnit(g.unit, at, false, false, false);
+      this.drawUnit(g.unit, at, false, false, "standing");
       if (now < g.fadeFrom) this.drawHp(at, g.unit.hp, g.unit.maxHp, false);
       ctx.globalAlpha = 1;
     }
@@ -449,7 +473,8 @@ export class View {
    */
   private layout(state: GameState, now: number): void {
     const { width: mw, height: mh } = state.map;
-    this.tile = Math.max(MIN_TILE, Math.min(MAX_TILE, Math.floor(Math.min(this.cssW / mw, this.cssH / mh))));
+    const roomH = this.cssH - Math.max(0, ...this.insets.values());
+    this.tile = Math.max(MIN_TILE, Math.min(MAX_TILE, Math.floor(Math.min(this.cssW / mw, roomH / mh))));
     this.worldW = mw * this.tile;
     this.worldH = mh * this.tile;
     const lp = this.displayPos(leader(state), now);
@@ -473,12 +498,15 @@ export class View {
 
   /** Height the map is laid out in: the window minus the space kept for controls. */
   private get viewH(): number {
-    return Math.max(this.tile, this.cssH - this.bottomInset);
+    return Math.max(this.tile, this.cssH - Math.max(0, ...this.insets.values()));
   }
 
-  /** Keeps `px` CSS px at the bottom of the screen clear of the map where possible. */
-  setBottomInset(px: number): void {
-    this.bottomInset = px;
+  /**
+   * Keeps `px` CSS px at the bottom of the screen clear of the map where possible. Each
+   * `source` (the camera pad, the combat panel) sets its own; the largest wins.
+   */
+  setBottomInset(px: number, source: string): void {
+    this.insets.set(source, px);
   }
 
   private clampCam(cam: number, world: number, view: number): number {
@@ -619,12 +647,27 @@ export class View {
     ctx.globalAlpha = 1;
   }
 
-  private drawUnit(u: Unit, at: Pos, isLeader: boolean, isSelected: boolean, down: boolean): void {
+  private drawUnit(u: Unit, at: Pos, isLeader: boolean, isSelected: boolean, condition: Condition): void {
     const { ctx, tile: t } = this;
     const cx = (at.x + 0.5) * t, cy = (at.y + 0.5) * t;
-    if (down) {
-      // Knocked out: a grey disc lying flat, with an X.
-      ctx.fillStyle = COLORS.down;
+    if (condition === "surrendered") {
+      // Hands up: faded, with a white flag.
+      ctx.globalAlpha = 0.5;
+      this.drawUnit(u, at, false, false, "standing");
+      ctx.globalAlpha = 1;
+      const fx = cx + t * 0.22, fy = cy - t * 0.42;
+      ctx.strokeStyle = COLORS.flag;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(fx, fy); ctx.lineTo(fx, fy + t * 0.4);
+      ctx.stroke();
+      ctx.fillStyle = COLORS.flag;
+      ctx.fillRect(fx, fy, t * 0.22, t * 0.14);
+      return;
+    }
+    if (condition === "down" || condition === "subdued") {
+      // Knocked out or subdued: lying flat, with an X.
+      ctx.fillStyle = condition === "down" ? COLORS.down : COLORS.subdued;
       ctx.beginPath();
       ctx.ellipse(cx, cy + t * 0.08, t * 0.38, t * 0.24, 0, 0, Math.PI * 2);
       ctx.fill();

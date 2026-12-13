@@ -48,7 +48,7 @@ Build order and progress: `docs/plan.md`.
   `camera-pad.ts` is the on-screen camera pad shown on touch devices when the map
   overflows. Flat top-down, solid-colour placeholders.
 - `src/scenarios/`: test scenarios as typed data (ASCII layout + units), loaded by
-  `?scenario=<id>`.
+  `?scenario=<id>` (`dog-pack` is the default; also `firefight`).
 - `src/main.ts`: game loop, input (and the input-only combat selection), paces the enemy
   turn, `window.__game` debug handle.
 - Unit tests sit next to the code (`*.test.ts`, Vitest). Numbers that stand in for

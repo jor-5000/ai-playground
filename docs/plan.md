@@ -72,7 +72,32 @@ the turn.
 
 **Done when:** the fight can be won and lost, and plays the same way twice.
 
+### Milestone: `firefight` (`?scenario=firefight`)
+
+Decided with the user: the coward surrenders now and the surrender conversation comes with
+`checkpoint` (where the dialogue format is designed); ammo is a magazine per gun plus one
+party-wide count per ammo type (a slice of the future shared pool); every human has a melee
+fallback, and melee that brings a human to 0 HP subdues instead of killing.
+
+- [x] Weapons with ammo type and magazine (pistol, rifle; placeholders in `rules.ts`); each
+      shot uses a round, an empty gun can't fire; `reload` action (AP) from the party's ammo,
+      hostiles from their own reserve.
+- [x] Melee fallback (`strike`) for every human; subduing; a gun kills, melee kills dogs.
+- [x] Unit `condition`: standing, down (party), subdued, surrendered. A fight ends when no
+      hostile is standing.
+- [x] `gunman` profile: scores every reachable tile with the same hit rule as the player —
+      damage it could deal, less a weight per party member who could hit it there; keeps its
+      distance; retreats when hurt or out of ammo; shoots only shots that land; reloads.
+- [x] `coward` profile: a gunman that surrenders when a hit leaves it at half HP or less.
+- [x] Scenario: a covered raider line, an open yard in front, a corridor round to their rear.
+      An informed bot wins frontally with the leader knocked out, and comfortably by the flank.
+- [x] UI: weapon (click or Q to switch to melee), magazine and spare ammo, Reload button (R)
+      on each card; previews per weapon ("subdues", "Empty: reload"); Reload / Subdued /
+      Surrenders texts; surrendered (white flag) and subdued units drawn; the map is laid out
+      above the combat panel.
+- [ ] Surrender opens a conversation (with `checkpoint`).
+
 ## Later milestones
 
-One per remaining test scenario, in dependency order: `firefight`, `loot-pressure`, `knockout`,
+One per remaining test scenario, in dependency order: `loot-pressure`, `knockout`,
 `checkpoint`, `teacher`, `recruit`, `chain`. Each is planned in detail when it starts.

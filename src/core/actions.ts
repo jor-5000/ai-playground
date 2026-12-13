@@ -1,6 +1,7 @@
-import { attackUnit, endTurn, enemyAct, moveUnit } from "./combat";
+import { attackUnit, endTurn, enemyAct, moveUnit, reloadUnit } from "./combat";
 import { advance, travelTo } from "./explore";
 import type { Pos } from "./grid";
+import type { WeaponId } from "./rules";
 import type { GameState } from "./state";
 
 /**
@@ -15,7 +16,9 @@ import type { GameState } from "./state";
  *
  * Combat:
  * - `move`: the player moves one party unit along a path it can afford.
- * - `attack`: a party unit attacks a hostile with its weapon.
+ * - `attack`: a party unit attacks a hostile with one of its weapons (its own, or the melee
+ *   fallback every human has).
+ * - `reload`: a party unit reloads its firearm from the party's ammo.
  * - `endTurn`: the player hands the turn to the hostiles.
  * - `enemyAct`: the next hostile acts (the loop dispatches these one by one so each can be
  *   watched); after the last one, a new round starts.
@@ -24,7 +27,8 @@ export type Action =
   | { readonly type: "travelTo"; readonly to: Pos }
   | { readonly type: "advance" }
   | { readonly type: "move"; readonly unitId: string; readonly to: Pos }
-  | { readonly type: "attack"; readonly unitId: string; readonly targetId: string }
+  | { readonly type: "attack"; readonly unitId: string; readonly targetId: string; readonly weapon: WeaponId }
+  | { readonly type: "reload"; readonly unitId: string }
   | { readonly type: "endTurn" }
   | { readonly type: "enemyAct" };
 
@@ -45,7 +49,8 @@ function step(state: GameState, action: Action): GameState {
     case "travelTo": return travelTo(state, action.to);
     case "advance": return advance(state);
     case "move": return moveUnit(state, action.unitId, action.to);
-    case "attack": return attackUnit(state, action.unitId, action.targetId);
+    case "attack": return attackUnit(state, action.unitId, action.targetId, action.weapon);
+    case "reload": return reloadUnit(state, action.unitId);
     case "endTurn": return endTurn(state);
     case "enemyAct": return enemyAct(state);
   }

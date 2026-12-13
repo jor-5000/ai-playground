@@ -1,31 +1,38 @@
 import type { TileKind } from "../core/map";
-import { KIND_DEFAULTS } from "../core/rules";
+import { KIND_DEFAULTS, WEAPONS, type AmmoType } from "../core/rules";
 import type { GameState, Unit } from "../core/state";
 
-type Defaulted = "pos" | "hp" | "maxHp" | "weapon" | "down" | "profile" | "pack";
+type Defaulted = "pos" | "hp" | "maxHp" | "weapon" | "loaded" | "reserve" | "condition" | "profile" | "pack";
 
 /**
  * A unit placed on a scenario layout by its single-character marker. HP and weapon default
- * by kind (core/rules.ts); hostile dogs default to the `pack` profile in one pack.
+ * by kind (core/rules.ts), and firearms start loaded. Hostile dogs default to the `pack`
+ * profile in one pack, hostile humans to `gunman`. `reserve` is a hostile's spare ammo
+ * (default none); the party shares the scenario's `ammo` instead.
  */
 export type UnitDef = Omit<Unit, Defaulted> &
   Partial<Pick<Unit, "maxHp" | "weapon" | "profile" | "pack">> & {
     readonly marker: string;
+    readonly reserve?: number;
   };
 
 function unitFromDef(def: UnitDef, pos: Unit["pos"]): Unit {
   const { marker: _marker, ...u } = def;
   const base = KIND_DEFAULTS[u.kind];
   const maxHp = u.maxHp ?? base.maxHp;
-  const isPackDog = u.faction === "hostile" && u.kind === "dog";
+  const hostile = u.faction === "hostile";
+  const isPackDog = hostile && u.kind === "dog";
+  const weapon = u.weapon ?? base.weapon;
   return {
     ...u,
     pos,
     hp: maxHp,
     maxHp,
-    weapon: u.weapon ?? base.weapon,
-    down: false,
-    profile: u.profile ?? (isPackDog ? "pack" : null),
+    weapon,
+    loaded: WEAPONS[weapon].magazine,
+    reserve: hostile ? (u.reserve ?? 0) : null,
+    condition: "standing",
+    profile: u.profile ?? (isPackDog ? "pack" : hostile && u.kind === "human" ? "gunman" : null),
     pack: u.pack ?? (isPackDog ? "pack" : null),
   };
 }
@@ -40,6 +47,8 @@ export interface ScenarioDef {
   readonly layout: readonly string[];
   /** Party units are listed in marching order; the first leads. */
   readonly units: readonly UnitDef[];
+  /** The party's spare ammo by type at the start. */
+  readonly ammo?: Readonly<Partial<Record<AmmoType, number>>>;
 }
 
 const TILE_CHARS: Readonly<Record<string, TileKind>> = { "#": "wall", ".": "floor", "=": "low" };
@@ -82,6 +91,7 @@ export function buildState(def: ScenarioDef): GameState {
     destination: null,
     route: [],
     combat: null,
+    ammo: def.ammo ?? {},
     outcome: null,
     events: [],
   };
