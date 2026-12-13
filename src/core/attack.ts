@@ -2,7 +2,7 @@ import type { Pos } from "./grid";
 import { hasLineOfSight } from "./los";
 import { tileAt, type GridMap } from "./map";
 import { canStep } from "./path";
-import { CLEAR_MARGIN, COVER_PENALTY, HIT_THRESHOLD, KIND_DEFAULTS, LONG_MARGIN, WEAPONS, type Weapon, type WeaponId } from "./rules";
+import type { Rules, Weapon, WeaponId } from "./rules";
 import type { Unit } from "./state";
 
 // Attack resolution (spec: Attack resolution). An attack is a pure function of the
@@ -52,8 +52,8 @@ export function distance(a: Pos, b: Pos): number {
 }
 
 /** The weapons a unit can attack with: its own, plus its kind's melee fallback. */
-export function weaponsOf(u: Unit): WeaponId[] {
-  const fallback = KIND_DEFAULTS[u.kind].melee;
+export function weaponsOf(rules: Rules, u: Unit): WeaponId[] {
+  const fallback = rules.kinds[u.kind].melee;
   return fallback === null || fallback === u.weapon ? [u.weapon] : [u.weapon, fallback];
 }
 
@@ -63,13 +63,13 @@ export function weaponsOf(u: Unit): WeaponId[] {
  * it is. A firearm with an empty magazine is blocked.
  */
 export function assessAttack(
-  map: GridMap,
+  { map, rules }: { readonly map: GridMap; readonly rules: Rules },
   attacker: Unit,
   target: Unit,
   from: Pos = attacker.pos,
   weaponId: WeaponId = attacker.weapon,
 ): Assessment {
-  const weapon = WEAPONS[weaponId];
+  const weapon = rules.weapons[weaponId];
   const dist = distance(from, target.pos);
   if (weapon.ammo !== null && weaponId === attacker.weapon && attacker.loaded === 0) {
     return { weapon, blocker: "empty", hit: false, rating: "long", modifiers: ["empty"] };
@@ -95,13 +95,17 @@ export function assessAttack(
   }
 
   const cover = coverAgainst(map, from, target.pos);
-  const score = weapon.accuracy - dist - COVER_PENALTY[cover];
-  const margin = score - HIT_THRESHOLD;
-  const rating: Rating = margin >= CLEAR_MARGIN ? "clear" : margin <= LONG_MARGIN ? "long" : "risky";
+  const { hitThreshold, halfCover, fullCover, clearMargin, longMargin } = rules.combat;
+  const penalty = cover === "full" ? fullCover : cover === "half" ? halfCover : 0;
+  const score = weapon.accuracy - dist - penalty;
+  const margin = score - hitThreshold;
+  // Hit or miss decides first, so the rating stays honest whatever the bands are set to.
+  const hit = margin >= 0;
+  const rating: Rating = hit && margin >= clearMargin ? "clear" : !hit && margin <= longMargin ? "long" : "risky";
 
   const modifiers: string[] = [];
   if (cover !== "none") modifiers.push(`${cover} cover`);
   if (dist <= 1) modifiers.push("point blank");
   else if (dist > weapon.range / 2) modifiers.push("long range");
-  return { weapon, blocker: null, hit: margin >= 0, rating, modifiers };
+  return { weapon, blocker: null, hit, rating, modifiers };
 }

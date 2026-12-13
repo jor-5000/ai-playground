@@ -4,8 +4,7 @@
 // hidden while exploring.
 
 import { weaponsOf } from "../core/attack";
-import { canReload, isStanding, maxApOf, spareRounds } from "../core/combat";
-import { RELOAD_AP, WEAPONS } from "../core/rules";
+import { canReload, isStanding, spareRounds } from "../core/combat";
 import { unitById, type GameState, type Unit } from "../core/state";
 
 export interface HudHandlers {
@@ -75,9 +74,10 @@ export class Hud {
 
   /** The active weapon (click or Q to switch), its magazine and spare ammo, and Reload. */
   private weaponLine(state: GameState, u: Unit, melee: boolean, yours: boolean): string {
-    const gun = WEAPONS[u.weapon];
-    const fallback = weaponsOf(u).find((w) => WEAPONS[w].melee && w !== u.weapon);
-    const active = melee && fallback ? WEAPONS[fallback] : gun;
+    const { weapons } = state.rules;
+    const gun = weapons[u.weapon];
+    const fallback = weaponsOf(state.rules, u).find((w) => weapons[w].melee && w !== u.weapon);
+    const active = melee && fallback ? weapons[fallback] : gun;
     const switchable = fallback !== undefined;
     const ammo = gun.ammo === null
       ? ""
@@ -85,7 +85,7 @@ export class Hud {
     const reload = gun.ammo === null
       ? ""
       : `<button class="hud-reload" type="button" ${yours && canReload(state, u) ? "" : "disabled"}
-          title="Reload (R) · ${RELOAD_AP} AP">Reload</button>`;
+          title="Reload (R) · ${state.rules.combat.reloadAp} AP">Reload</button>`;
     return `<span class="hud-gear">
         <button class="hud-weapon" type="button" ${switchable ? "" : "disabled"}
           title="Switch weapon (Q)">${active.name}</button>
@@ -126,7 +126,7 @@ export class Hud {
         const out = !isStanding(u);
         const status = out
           ? `<span class="hud-down">Knocked out</span>`
-          : `<span class="hud-ap">${ap}/${maxApOf(u)} AP</span>`;
+          : `<span class="hud-ap">${ap}/${u.maxAp} AP</span>`;
         const yours = c.side === "party" && !state.outcome && !out;
         return `<div class="hud-unit${sel}${out ? " down" : ""}" data-unit="${u.id}">
           <span class="hud-name">${u.name}</span>

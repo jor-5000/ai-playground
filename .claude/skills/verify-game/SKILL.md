@@ -52,6 +52,11 @@ Semicolon-separated, run in order:
 - `__game.replay(log)`: re-applies a log to the starting state. Determinism check:
   `JSON.stringify(__game.replay(__game.log)) === JSON.stringify(__game.state)` must be `true`.
 - `__game.dispatch(action)`: apply an action directly (all actions: `src/core/actions.ts`).
+- Tuning panel: the backtick key (`press:Backquote`) or the Tune button toggles it. Each
+  field row has `data-path` (e.g. `rules.weapons.pistol.damage`); set one by assigning the
+  input's value and dispatching a `change` event. Tuning lives in `localStorage`
+  (`ai-playground:tuning:v1`) and survives `location.reload()` within one run; every run
+  starts with empty storage.
 - `__game.selected`: the party unit selected for commands in combat.
 - In combat: `tile:X:Y` on a party unit selects it, on a hostile attacks it with the
   selected unit, on a floor tile moves the selected unit; `hover:X:Y` on a hostile shows the

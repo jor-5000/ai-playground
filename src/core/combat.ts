@@ -2,16 +2,7 @@ import { assessAttack, distance, weaponsOf } from "./attack";
 import { DIRS, samePos, type Pos } from "./grid";
 import { hasLineOfSight } from "./los";
 import { canStep, findPath, pathCost, reachable, stepCost } from "./path";
-import {
-  COWARD_SURRENDER_AT,
-  GUNMAN_RETREAT_AT,
-  KIND_DEFAULTS,
-  RELOAD_AP,
-  SIGHT_RANGE,
-  WEAPONS,
-  type Weapon,
-  type WeaponId,
-} from "./rules";
+import type { Weapon, WeaponId } from "./rules";
 import {
   unitAt,
   unitById,
@@ -28,7 +19,8 @@ import {
 /** Whether something at `from` can see `target`: within sight range and no wall between. */
 export function canSeeFrom(state: GameState, from: Pos, target: Pos): boolean {
   const dx = from.x - target.x, dy = from.y - target.y;
-  return dx * dx + dy * dy <= SIGHT_RANGE * SIGHT_RANGE && hasLineOfSight(state.map, from, target);
+  const range = state.rules.combat.sightRange;
+  return dx * dx + dy * dy <= range * range && hasLineOfSight(state.map, from, target);
 }
 
 export function canSee(state: GameState, viewer: Unit, target: Unit): boolean {
@@ -55,13 +47,8 @@ export function startCombat(state: GameState): GameState {
 
 function freshRound(state: GameState, round: number): Omit<CombatState, "gone"> {
   const ap: Record<string, number> = {};
-  for (const u of state.units) ap[u.id] = maxApOf(u);
+  for (const u of state.units) ap[u.id] = u.maxAp;
   return { side: "party", round, ap, acted: [] };
-}
-
-/** The AP a unit starts every round with. */
-export function maxApOf(u: Unit): number {
-  return KIND_DEFAULTS[u.kind].maxAp;
 }
 
 export function apOf(state: GameState, unitId: string): number {
@@ -80,7 +67,7 @@ function blockedFor(state: GameState, unitId: string): (p: Pos) => boolean {
 export function combatPath(state: GameState, unitId: string, to: Pos): Pos[] | null {
   const u = unitById(state, unitId);
   if (!u) return null;
-  return findPath(state.map, u.pos, to, blockedFor(state, unitId));
+  return findPath(state.map, state.rules.movement, u.pos, to, blockedFor(state, unitId));
 }
 
 function partyTurn(state: GameState, unitId: string): Unit | null {
@@ -96,7 +83,7 @@ export function moveUnit(state: GameState, unitId: string, to: Pos): GameState {
   if (!u) return state;
   const path = combatPath(state, unitId, to);
   if (path === null || path.length === 0) return state;
-  const cost = pathCost(u.pos, path);
+  const cost = pathCost(state.rules.movement, u.pos, path);
   if (cost > apOf(state, unitId)) return state;
   return placeUnit(state, unitId, to, cost);
 }
@@ -119,24 +106,24 @@ function spendAp(state: GameState, unitId: string, cost: number): GameState {
 
 /** Rounds available to reload `u`'s weapon: a hostile's own reserve, or the party's pool. */
 export function spareRounds(state: GameState, u: Unit): number {
-  const ammo = WEAPONS[u.weapon].ammo;
+  const ammo = state.rules.weapons[u.weapon].ammo;
   if (ammo === null) return 0;
   return u.reserve ?? state.ammo[ammo] ?? 0;
 }
 
 /** Whether `u` could reload now: a firearm not full, spare rounds, and the AP. */
 export function canReload(state: GameState, u: Unit): boolean {
-  const w = WEAPONS[u.weapon];
+  const w = state.rules.weapons[u.weapon];
   return (
     w.ammo !== null && isStanding(u) && u.loaded < w.magazine && spareRounds(state, u) > 0 &&
-    apOf(state, u.id) >= RELOAD_AP
+    apOf(state, u.id) >= state.rules.combat.reloadAp
   );
 }
 
 function doReload(state: GameState, u: Unit, events: CombatEvent[]): GameState {
-  const w = WEAPONS[u.weapon];
+  const w = state.rules.weapons[u.weapon];
   const rounds = Math.min(w.magazine - u.loaded, spareRounds(state, u));
-  let s = spendAp(state, u.id, RELOAD_AP);
+  let s = spendAp(state, u.id, state.rules.combat.reloadAp);
   s = updateUnit(
     s,
     u.id,
@@ -162,10 +149,10 @@ export function reloadUnit(state: GameState, unitId: string): GameState {
 
 /** Whether `attacker` could attack `target` with `weapon` right now with the AP it has. */
 export function canAttack(state: GameState, attacker: Unit, target: Unit, weapon: WeaponId = attacker.weapon): boolean {
-  if (!weaponsOf(attacker).includes(weapon)) return false;
+  if (!weaponsOf(state.rules, attacker).includes(weapon)) return false;
   if (target.faction === attacker.faction || !isStanding(target) || !isStanding(attacker)) return false;
-  if (apOf(state, attacker.id) < WEAPONS[weapon].apCost) return false;
-  return assessAttack(state.map, attacker, target, attacker.pos, weapon).blocker === null;
+  if (apOf(state, attacker.id) < state.rules.weapons[weapon].apCost) return false;
+  return assessAttack(state, attacker, target, attacker.pos, weapon).blocker === null;
 }
 
 /** A party unit attacks a hostile with one of its weapons. Anything invalid is ignored. */
@@ -178,23 +165,23 @@ export function attackUnit(state: GameState, attackerId: string, targetId: strin
 }
 
 /** What a hit leaving the target on `hp` does beyond the damage. */
-function effectOf(target: Unit, hp: number, weapon: Weapon): AttackEffect | null {
+function effectOf(state: GameState, target: Unit, hp: number, weapon: Weapon): AttackEffect | null {
   if (hp === 0) {
     if (target.faction === "party") return "knocked-out"; // spec: knocked out, not dead
     return weapon.subdues && target.kind === "human" ? "subdued" : "killed";
   }
-  if (target.profile === "coward" && hp <= target.maxHp * COWARD_SURRENDER_AT) return "surrendered";
+  if (target.profile === "coward" && hp <= target.maxHp * state.rules.ai.cowardSurrenderAt) return "surrendered";
   return null;
 }
 
 /** Resolves one attack: spends AP and a round, applies damage, records the event. */
 function strike(state: GameState, attacker: Unit, target: Unit, weaponId: WeaponId, events: CombatEvent[]): GameState {
-  const { weapon, hit } = assessAttack(state.map, attacker, target, attacker.pos, weaponId);
+  const { weapon, hit } = assessAttack(state, attacker, target, attacker.pos, weaponId);
   let s = spendAp(state, attacker.id, weapon.apCost);
   if (weapon.ammo !== null) s = updateUnit(s, attacker.id, { loaded: attacker.loaded - 1 });
   const damage = hit ? weapon.damage : 0;
   const hp = Math.max(0, target.hp - damage);
-  const effect = hit ? effectOf(target, hp, weapon) : null;
+  const effect = hit ? effectOf(state, target, hp, weapon) : null;
   events.push({ type: "attack", attacker: attacker.id, target: target.id, weapon: weaponId, at: target.pos, hit, damage, effect });
   switch (effect) {
     case "killed": return removeHostile(s, target);
@@ -251,10 +238,10 @@ export function combatOptions(state: GameState, unitId: string): CombatOption[] 
   const blocked = blockedFor(state, unitId);
   const canMove = DIRS.some((d) => {
     const p = { x: u.pos.x + d.x, y: u.pos.y + d.y };
-    return canStep(state.map, u.pos, p) && !blocked(p) && stepCost(u.pos, p) <= ap;
+    return canStep(state.map, u.pos, p) && !blocked(p) && stepCost(state.rules.movement, u.pos, p) <= ap;
   });
   if (canMove) options.push("move");
-  if (state.units.some((t) => weaponsOf(u).some((w) => canAttack(state, u, t, w)))) options.push("attack");
+  if (state.units.some((t) => weaponsOf(state.rules, u).some((w) => canAttack(state, u, t, w)))) options.push("attack");
   if (canReload(state, u)) options.push("reload");
   return options;
 }
@@ -288,12 +275,12 @@ export interface EnemyMove {
   readonly fleeing: boolean;
 }
 
-/** Whether the unit's pack has lost half its members or more: the rest scatter. */
+/** Whether the unit's pack has lost its scatter share (half, by default) or more: the rest scatter. */
 export function packScatters(state: GameState, u: Unit): boolean {
   if (u.pack === null || !state.combat) return false;
   const alive = activeHostiles(state).filter((h) => h.pack === u.pack).length;
   const lost = state.combat.gone.filter((g) => g.pack === u.pack).length;
-  return lost * 2 >= alive + lost && lost > 0;
+  return lost > 0 && lost >= (alive + lost) * state.rules.ai.packScatterAt;
 }
 
 /** Whether any standing party member can see `p`. */
@@ -302,12 +289,12 @@ function seenByParty(state: GameState, p: Pos): boolean {
 }
 
 /** Walks as far along `path` as `ap` allows. */
-function affordable(from: Pos, path: readonly Pos[], ap: number): Pos[] {
+function affordable(state: GameState, from: Pos, path: readonly Pos[], ap: number): Pos[] {
   const out: Pos[] = [];
   let spent = 0;
   let prev = from;
   for (const p of path) {
-    spent += stepCost(prev, p);
+    spent += stepCost(state.rules.movement, prev, p);
     if (spent > ap) break;
     out.push(p);
     prev = p;
@@ -356,8 +343,8 @@ function planHunt(state: GameState, dog: Unit, ap: number): EnemyMove {
 
   for (const target of targets) {
     // Already next to it: bite.
-    if (assessAttack(state.map, dog, target).blocker === null) {
-      return { unitId: dog.id, path: [], steps: meleeHits(ap, dog.weapon, target), fleeing: false };
+    if (assessAttack(state, dog, target).blocker === null) {
+      return { unitId: dog.id, path: [], steps: meleeHits(state, ap, dog.weapon, target), fleeing: false };
     }
     // The cheapest free tile from which it could bite.
     let best: Pos[] | null = null;
@@ -365,26 +352,26 @@ function planHunt(state: GameState, dog: Unit, ap: number): EnemyMove {
     for (const d of DIRS) {
       const spot = { x: target.pos.x + d.x, y: target.pos.y + d.y };
       if (blocked(spot) || !canStep(state.map, spot, target.pos)) continue;
-      const path = findPath(state.map, dog.pos, spot, blocked);
+      const path = findPath(state.map, state.rules.movement, dog.pos, spot, blocked);
       if (path === null) continue;
-      const cost = pathCost(dog.pos, path);
+      const cost = pathCost(state.rules.movement, dog.pos, path);
       if (cost < bestCost) {
         best = path;
         bestCost = cost;
       }
     }
     if (best === null) continue; // can't get at this one; try the next weakest
-    const path = affordable(dog.pos, best, ap);
+    const path = affordable(state, dog.pos, best, ap);
     const arrived = path.length === best.length;
-    const left = ap - pathCost(dog.pos, path);
-    return { unitId: dog.id, path, steps: arrived ? meleeHits(left, dog.weapon, target) : [], fleeing: false };
+    const left = ap - pathCost(state.rules.movement, dog.pos, path);
+    return { unitId: dog.id, path, steps: arrived ? meleeHits(state, left, dog.weapon, target) : [], fleeing: false };
   }
   return stayPut(dog);
 }
 
 /** Melee hits on `target` that the AP pays for, stopping once it would be down. */
-function meleeHits(ap: number, weapon: WeaponId, target: Unit): EnemyStep[] {
-  const w = WEAPONS[weapon];
+function meleeHits(state: GameState, ap: number, weapon: WeaponId, target: Unit): EnemyStep[] {
+  const w = state.rules.weapons[weapon];
   const out: EnemyStep[] = [];
   let hp = target.hp;
   for (let left = ap; left >= w.apCost && hp > 0; left -= w.apCost) {
@@ -398,7 +385,7 @@ function meleeHits(ap: number, weapon: WeaponId, target: Unit): EnemyStep[] {
 function planFlee(state: GameState, me: Unit, ap: number): EnemyMove {
   const blocked = blockedFor(state, me.id);
   const party = partyUnits(state).filter(isStanding);
-  const options = [{ pos: me.pos, cost: 0 }, ...reachable(state.map, me.pos, ap, blocked)];
+  const options = [{ pos: me.pos, cost: 0 }, ...reachable(state.map, state.rules.movement, me.pos, ap, blocked)];
   const away = (p: Pos): number => Math.min(...party.map((u) => distance(u.pos, p)));
   let best = options[0]!;
   let bestKey: number[] = [-1, -1, 0];
@@ -409,20 +396,15 @@ function planFlee(state: GameState, me: Unit, ap: number): EnemyMove {
       bestKey = key;
     }
   }
-  const path = samePos(best.pos, me.pos) ? [] : (findPath(state.map, me.pos, best.pos, blocked) ?? []);
+  const path = samePos(best.pos, me.pos) ? [] : (findPath(state.map, state.rules.movement, me.pos, best.pos, blocked) ?? []);
   return { unitId: me.id, path, steps: [], fleeing: true };
 }
-
-/** How far a gunman likes to keep from the party, in tiles. */
-const KEEP_DISTANCE = 4; // PLACEHOLDER
-/** How much damage a gunman trades for one less party member able to hit it. */
-const EXPOSURE_WEIGHT = 3; // PLACEHOLDER
 
 /**
  * The `gunman` profile (spec: Enemies: uses cover, keeps distance, retreats when hurt), also
  * used by the `coward` until it surrenders. It weighs every tile it can reach this turn,
  * using the same hit rule as everyone else:
- * - Normally: the damage it could deal from there, less EXPOSURE_WEIGHT for each party
+ * - Normally: the damage it could deal from there, less `ai.exposureWeight` for each party
  *   member who could hit it there (that's using cover); then keeping its distance; then the
  *   cheapest move.
  * - Hurt, or out of ammo: how few party members could hit it, then distance, then damage.
@@ -432,11 +414,12 @@ const EXPOSURE_WEIGHT = 3; // PLACEHOLDER
 function planGunman(state: GameState, me: Unit, ap: number): EnemyMove {
   const party = partyUnits(state).filter(isStanding);
   if (party.length === 0) return stayPut(me);
-  const gun = WEAPONS[me.weapon];
+  const { ai } = state.rules;
+  const gun = state.rules.weapons[me.weapon];
   const outOfAmmo = gun.ammo !== null && me.loaded === 0 && spareRounds(state, me) === 0;
-  const hurt = me.hp <= me.maxHp * GUNMAN_RETREAT_AT || outOfAmmo;
+  const hurt = me.hp <= me.maxHp * ai.gunmanRetreatAt || outOfAmmo;
   const blocked = blockedFor(state, me.id);
-  const options = [{ pos: me.pos, cost: 0 }, ...reachable(state.map, me.pos, ap, blocked)];
+  const options = [{ pos: me.pos, cost: 0 }, ...reachable(state.map, state.rules.movement, me.pos, ap, blocked)];
 
   let best: { pos: Pos; steps: EnemyStep[] } | null = null;
   let bestKey: number[] = [];
@@ -447,21 +430,21 @@ function planGunman(state: GameState, me: Unit, ap: number): EnemyMove {
     const near = Math.min(...party.map((p) => distance(p.pos, o.pos)));
     const key = hurt
       ? [-exposure, near, plan.damage, -o.cost]
-      : [plan.damage - EXPOSURE_WEIGHT * exposure, Math.min(near, KEEP_DISTANCE), -o.cost];
+      : [plan.damage - ai.exposureWeight * exposure, Math.min(near, ai.keepDistance), -o.cost];
     if (best === null || better(key, bestKey)) {
       best = { pos: o.pos, steps: plan.steps };
       bestKey = key;
     }
   }
   const to = best!.pos;
-  const path = samePos(to, me.pos) ? [] : (findPath(state.map, me.pos, to, blocked) ?? []);
+  const path = samePos(to, me.pos) ? [] : (findPath(state.map, state.rules.movement, me.pos, to, blocked) ?? []);
   return { unitId: me.id, path, steps: best!.steps, fleeing: false };
 }
 
 /** Whether `p` could hit `target` from where `p` stands, with its main weapon (assumed loaded) or in melee. */
 function threatens(state: GameState, p: Unit, target: Unit): boolean {
   const armed: Unit = { ...p, loaded: Math.max(1, p.loaded) };
-  return weaponsOf(p).some((w) => assessAttack(state.map, armed, target, p.pos, w).hit);
+  return weaponsOf(state.rules, p).some((w) => assessAttack(state, armed, target, p.pos, w).hit);
 }
 
 /** What a gunman at `me.pos` with `ap` left would do there: reload as needed, then attacks that hit. */
@@ -471,13 +454,15 @@ function shotsFrom(
   ap: number,
   party: readonly Unit[],
 ): { steps: EnemyStep[]; damage: number } {
-  const gun = WEAPONS[me.weapon];
+  const { weapons } = state.rules;
+  const reloadAp = state.rules.combat.reloadAp;
+  const gun = weapons[me.weapon];
   const hp = new Map(party.map((p) => [p.id, p.hp]));
   const byWeakness = [...party].sort((a, b) => a.hp - b.hp || state.party.indexOf(a.id) - state.party.indexOf(b.id));
   const hitsWith = (w: WeaponId): Unit[] =>
-    byWeakness.filter((p) => assessAttack(state.map, { ...me, loaded: 1 }, p, me.pos, w).hit);
+    byWeakness.filter((p) => assessAttack(state, { ...me, loaded: 1 }, p, me.pos, w).hit);
   const gunTargets = gun.ammo === null ? [] : hitsWith(me.weapon);
-  const meleeWeapon = weaponsOf(me).find((w) => WEAPONS[w].melee);
+  const meleeWeapon = weaponsOf(state.rules, me).find((w) => weapons[w].melee);
   const meleeTargets = meleeWeapon ? hitsWith(meleeWeapon) : [];
 
   const steps: EnemyStep[] = [];
@@ -485,18 +470,18 @@ function shotsFrom(
   const alive = (t: Unit): boolean => (hp.get(t.id) ?? 0) > 0;
   const attack = (t: Unit, w: WeaponId): void => {
     steps.push({ type: "attack", target: t.id, weapon: w });
-    left -= WEAPONS[w].apCost;
-    damage += Math.min(WEAPONS[w].damage, hp.get(t.id) ?? 0);
-    hp.set(t.id, (hp.get(t.id) ?? 0) - WEAPONS[w].damage);
+    left -= weapons[w].apCost;
+    damage += Math.min(weapons[w].damage, hp.get(t.id) ?? 0);
+    hp.set(t.id, (hp.get(t.id) ?? 0) - weapons[w].damage);
   };
   for (;;) {
     const gunTarget = gunTargets.find(alive);
-    if (gunTarget && loaded === 0 && spare > 0 && left >= RELOAD_AP + gun.apCost) {
+    if (gunTarget && loaded === 0 && spare > 0 && left >= reloadAp + gun.apCost) {
       const n = Math.min(gun.magazine, spare);
       steps.push({ type: "reload" });
       loaded += n;
       spare -= n;
-      left -= RELOAD_AP;
+      left -= reloadAp;
       continue;
     }
     if (gunTarget && loaded > 0 && left >= gun.apCost) {
@@ -505,14 +490,14 @@ function shotsFrom(
       continue;
     }
     const meleeTarget = meleeTargets.find(alive);
-    if (meleeWeapon && meleeTarget && left >= WEAPONS[meleeWeapon].apCost) {
+    if (meleeWeapon && meleeTarget && left >= weapons[meleeWeapon].apCost) {
       attack(meleeTarget, meleeWeapon);
       continue;
     }
     break;
   }
   // AP to spare: top the magazine up for next turn.
-  if (gun.ammo !== null && loaded < gun.magazine && spare > 0 && left >= RELOAD_AP) steps.push({ type: "reload" });
+  if (gun.ammo !== null && loaded < gun.magazine && spare > 0 && left >= reloadAp) steps.push({ type: "reload" });
   return { steps, damage };
 }
 
@@ -529,7 +514,7 @@ export function enemyAct(state: GameState): GameState {
   const self = unitById(state, move.unitId)!;
   let s = move.path.length === 0
     ? state
-    : placeUnit(state, self.id, move.path[move.path.length - 1]!, pathCost(self.pos, move.path));
+    : placeUnit(state, self.id, move.path[move.path.length - 1]!, pathCost(state.rules.movement, self.pos, move.path));
   s = { ...s, combat: { ...s.combat!, acted: [...c.acted, self.id] } };
   const events: CombatEvent[] = [];
 

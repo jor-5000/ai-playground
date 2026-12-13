@@ -1,20 +1,19 @@
 import { DIRS, isDiagonalStep, type Pos } from "./grid";
 import { isWalkable, type GridMap } from "./map";
+import type { Rules } from "./rules";
 
-// Integer step costs keep pathfinding exact. A diagonal costs 1.5x a straight step.
-// PLACEHOLDER: the AP cost of movement is decided in step 2; these are the ratios.
-export const STRAIGHT_COST = 2;
-export const DIAGONAL_COST = 3;
+/** The AP cost of a straight and a diagonal step (from `rules.movement`). */
+export type StepCosts = Rules["movement"];
 
-export function stepCost(a: Pos, b: Pos): number {
-  return isDiagonalStep(a, b) ? DIAGONAL_COST : STRAIGHT_COST;
+export function stepCost(costs: StepCosts, a: Pos, b: Pos): number {
+  return isDiagonalStep(a, b) ? costs.diagonalCost : costs.straightCost;
 }
 
-export function pathCost(from: Pos, path: readonly Pos[]): number {
+export function pathCost(costs: StepCosts, from: Pos, path: readonly Pos[]): number {
   let cost = 0;
   let prev = from;
   for (const p of path) {
-    cost += stepCost(prev, p);
+    cost += stepCost(costs, prev, p);
     prev = p;
   }
   return cost;
@@ -30,10 +29,13 @@ export function canStep(map: GridMap, a: Pos, b: Pos): boolean {
   return isWalkable(map, { x: b.x, y: a.y }) && isWalkable(map, { x: a.x, y: b.y });
 }
 
-function octile(a: Pos, b: Pos): number {
+/** Lower bound on the cost from a to b. Admissible for any costs, even a cheap diagonal. */
+function octile(costs: StepCosts, a: Pos, b: Pos): number {
   const dx = Math.abs(a.x - b.x);
   const dy = Math.abs(a.y - b.y);
-  return STRAIGHT_COST * (Math.max(dx, dy) - Math.min(dx, dy)) + DIAGONAL_COST * Math.min(dx, dy);
+  const straight = costs.straightCost;
+  const diagonal = Math.min(costs.diagonalCost, 2 * straight);
+  return straight * (Math.max(dx, dy) - Math.min(dx, dy)) + diagonal * Math.min(dx, dy);
 }
 
 /**
@@ -45,6 +47,7 @@ function octile(a: Pos, b: Pos): number {
  */
 export function findPath(
   map: GridMap,
+  costs: StepCosts,
   from: Pos,
   to: Pos,
   blocked: (p: Pos) => boolean = () => false,
@@ -68,7 +71,7 @@ export function findPath(
   const start = idx(from);
   const goal = idx(to);
   g[start] = 0;
-  open.push({ i: start, f: octile(from, to), h: octile(from, to), s: counter++ });
+  open.push({ i: start, f: octile(costs, from, to), h: octile(costs, from, to), s: counter++ });
 
   while (open.length > 0) {
     // Maps are small: a linear scan keeps ordering explicit and deterministic.
@@ -90,11 +93,11 @@ export function findPath(
       if (!canStep(map, cp, np)) continue;
       const ni = idx(np);
       if (closed[ni] || blocked(np)) continue;
-      const ng = g[cur.i]! + stepCost(cp, np) + penalty(np);
+      const ng = g[cur.i]! + stepCost(costs, cp, np) + penalty(np);
       if (ng < g[ni]!) {
         g[ni] = ng;
         cameFrom[ni] = cur.i;
-        const h = octile(np, to);
+        const h = octile(costs, np, to);
         const s = counter++;
         seq[ni] = s;
         open.push({ i: ni, f: ng + h, h, s });
@@ -116,6 +119,7 @@ export function findPath(
  */
 export function reachable(
   map: GridMap,
+  costs: StepCosts,
   from: Pos,
   budget: number,
   blocked: (p: Pos) => boolean = () => false,
@@ -131,7 +135,7 @@ export function reachable(
       for (const d of DIRS) {
         const np: Pos = { x: cp.x + d.x, y: cp.y + d.y };
         if (!canStep(map, cp, np) || blocked(np)) continue;
-        const nc = c + stepCost(cp, np);
+        const nc = c + stepCost(costs, cp, np);
         const ni = np.y * w + np.x;
         if (nc > budget || nc >= (best.get(ni) ?? Infinity)) continue;
         best.set(ni, nc);

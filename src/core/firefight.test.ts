@@ -4,7 +4,7 @@ import { buildState, type ScenarioDef } from "../scenarios/types";
 import { apply, type Action } from "./actions";
 import { assessAttack } from "./attack";
 import { apOf, canAttack, combatOptions, isStanding, nextEnemyMove, startCombat } from "./combat";
-import { COWARD_SURRENDER_AT, KIND_DEFAULTS, MAX_AP, RELOAD_AP, WEAPONS, type WeaponId } from "./rules";
+import { DEFAULT_RULES as R, type WeaponId } from "./rules";
 import { unitById, type GameState, type Unit } from "./state";
 
 const UNITS: ScenarioDef["units"] = [
@@ -40,7 +40,7 @@ describe("ammo and reloading", () => {
     const s1 = apply(s0, attack("lead", "gun"));
     expect(u(s1, "lead").loaded).toBe(0);
     expect(canAttack(s1, u(s1, "lead"), u(s1, "gun"))).toBe(false);
-    expect(assessAttack(s1.map, u(s1, "lead"), u(s1, "gun")).blocker).toBe("empty");
+    expect(assessAttack(s1, u(s1, "lead"), u(s1, "gun")).blocker).toBe("empty");
     expect(apply(s1, attack("lead", "gun"))).toBe(s1);
   });
 
@@ -48,7 +48,7 @@ describe("ammo and reloading", () => {
     const s0 = patch(fight(["1.......g."], { "9mm": 4 }), "lead", { loaded: 1 });
     expect(combatOptions(s0, "lead")).toContain("reload");
     const s1 = apply(s0, reload("lead"));
-    expect(apOf(s1, "lead")).toBe(MAX_AP - RELOAD_AP);
+    expect(apOf(s1, "lead")).toBe(R.kinds.human.maxAp - R.combat.reloadAp);
     expect(u(s1, "lead").loaded).toBe(5); // only 4 spare rounds
     expect(s1.ammo["9mm"]).toBe(0);
     expect(s1.events).toEqual([{ type: "reload", unit: "lead", rounds: 4 }]);
@@ -59,14 +59,14 @@ describe("ammo and reloading", () => {
     const s0 = fight(["1.......g."]);
     expect(combatOptions(s0, "lead")).not.toContain("reload");
     expect(apply(s0, reload("lead"))).toBe(s0);
-    const poor: GameState = { ...patch(s0, "lead", { loaded: 0 }), combat: { ...s0.combat!, ap: { ...s0.combat!.ap, lead: RELOAD_AP - 1 } } };
+    const poor: GameState = { ...patch(s0, "lead", { loaded: 0 }), combat: { ...s0.combat!, ap: { ...s0.combat!.ap, lead: R.combat.reloadAp - 1 } } };
     expect(apply(poor, reload("lead"))).toBe(poor);
   });
 
   it("each party member's gun draws on its own ammo type", () => {
     const s0 = patch(patch(fight(["12......g."]), "lead", { loaded: 0 }), "rifle", { loaded: 0 });
     const s1 = run(s0, [reload("lead"), reload("rifle")]);
-    expect(s1.ammo).toEqual({ "9mm": 12 - WEAPONS.pistol.magazine, rifle: 10 - WEAPONS.rifle.magazine });
+    expect(s1.ammo).toEqual({ "9mm": 12 - R.weapons.pistol.magazine, rifle: 10 - R.weapons.rifle.magazine });
   });
 
   it("a hostile reloads from its own reserve", () => {
@@ -87,7 +87,7 @@ describe("melee and subduing", () => {
   });
 
   it("melee that brings a human to 0 HP subdues them; they stay, out of the fight", () => {
-    const s0 = patch(fight(["1g...d...."]), "gun", { hp: WEAPONS.strike.damage });
+    const s0 = patch(fight(["1g...d...."]), "gun", { hp: R.weapons.strike.damage });
     const s1 = apply(s0, attack("lead", "gun", "strike"));
     expect(u(s1, "gun")).toMatchObject({ hp: 0, condition: "subdued" });
     expect(s1.events[0]).toMatchObject({ effect: "subdued" });
@@ -114,8 +114,8 @@ describe("melee and subduing", () => {
 
 describe("the coward", () => {
   it("surrenders when a hit leaves it at half HP or less, and that ends the fight", () => {
-    const max = KIND_DEFAULTS.human.maxHp;
-    const s0 = patch(fight(["1..c......"]), "cow", { hp: Math.floor(max * COWARD_SURRENDER_AT) + WEAPONS.pistol.damage });
+    const max = R.kinds.human.maxHp;
+    const s0 = patch(fight(["1..c......"]), "cow", { hp: Math.floor(max * R.ai.cowardSurrenderAt) + R.weapons.pistol.damage });
     const s1 = apply(s0, attack("lead", "cow"));
     expect(u(s1, "cow").condition).toBe("surrendered");
     expect(u(s1, "cow").hp).toBeGreaterThan(0);
@@ -132,7 +132,7 @@ describe("the gunman", () => {
   const exposedTo = (s: GameState, id: string): string[] =>
     s.party.filter((p) => {
       const me = u(s, p);
-      return isStanding(me) && assessAttack(s.map, { ...me, loaded: 1 }, u(s, id)).hit;
+      return isStanding(me) && assessAttack(s, { ...me, loaded: 1 }, u(s, id)).hit;
     });
 
   it("only shoots when the shot hits", () => {
@@ -170,7 +170,7 @@ describe("the firefight scenario", () => {
     const s = buildState(def);
     expect(s.party).toHaveLength(3);
     for (const x of s.units) {
-      if (WEAPONS[x.weapon].ammo) expect(x.loaded).toBe(WEAPONS[x.weapon].magazine);
+      if (R.weapons[x.weapon].ammo) expect(x.loaded).toBe(R.weapons[x.weapon].magazine);
     }
     expect(s.units.filter((x) => x.profile === "coward")).toHaveLength(1);
     expect(s.ammo["9mm"]).toBeGreaterThan(0);

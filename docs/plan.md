@@ -97,6 +97,22 @@ fallback, and melee that brings a human to 0 HP subdues instead of killing.
       above the combat panel.
 - [ ] Surrender opens a conversation (with `checkpoint`).
 
+### Tool: tuning panel (user request)
+
+A debug drawer for adjusting the numbers while playing; changes persist in the browser.
+
+- [x] Every tunable number in `GameState.rules`, changed by the logged `setRules` action, so a
+      game tuned mid-play replays exactly. Bot playthroughs of both scenarios give identical
+      results before and after the refactor.
+- [x] Per character for the party (HP, AP per round, weapon) and per scenario (spare ammo);
+      per kind for enemies. These apply on restart; rules apply at once; walking speed is
+      display only.
+- [x] Stored as differences from the defaults in `localStorage`, checked on load (unknown or
+      out-of-range values are dropped with a notice); shared rules plus a part per scenario.
+- [x] Panel generated from the values: Tune button and backtick key, changed fields marked
+      with their default and a reset, "Restart to apply", Reset all, a JSON tab.
+- [ ] Hide it from players (later, on request).
+
 ## Later milestones
 
 One per remaining test scenario, in dependency order: `loot-pressure`, `knockout`,

@@ -42,13 +42,21 @@ Build order and progress: `docs/plan.md`.
   Exploring is `explore.ts` (real-time walking is a stream of `advance` actions the game
   loop dispatches); turn-based fights are `combat.ts` (attack resolution and the odds rating in `attack.ts`).
   An action's visible results (hits, misses, fled, victory) are in `state.events`, for the
-  screen to play. Placeholder numbers live in `rules.ts`.
+  screen to play. Every tunable number is in `state.rules` (type and `DEFAULT_RULES` in
+  `rules.ts`): read numbers from the state, never from `DEFAULT_RULES` directly. The
+  `setRules` action changes them mid-game, so tuned games still replay exactly.
 - `src/render/`: the only code that knows screen coordinates. `view.ts` draws the canvas
   (camera, pointer → tile, animations); `hud.ts` is the DOM overlay for combat;
   `camera-pad.ts` is the on-screen camera pad shown on touch devices when the map
-  overflows. Flat top-down, solid-colour placeholders.
+  overflows; `tuning-panel.ts` is the debug tuning drawer. Flat top-down, solid-colour
+  placeholders.
 - `src/scenarios/`: test scenarios as typed data (ASCII layout + units), loaded by
   `?scenario=<id>` (`dog-pack` is the default; also `firefight`).
+- `src/tuning/`: the debug tuning (a user request, to adjust numbers while playing).
+  `schema.ts` lists what's tunable and its limits (`FIELDS`: a new tunable number needs an
+  entry there, or the panel shows it read-only); `store.ts` keeps only the changed values in
+  `localStorage` (`ai-playground:tuning:v1`), checked against the defaults on load.
+  Party stats, kind stats and ammo apply on restart; everything else at once.
 - `src/main.ts`: game loop, input (and the input-only combat selection), paces the enemy
   turn, `window.__game` debug handle.
 - Unit tests sit next to the code (`*.test.ts`, Vitest). Numbers that stand in for

@@ -14,6 +14,7 @@ export function planRoute(state: GameState, to: Pos): Pos[] | null {
   const lead = leader(state);
   return findPath(
     state.map,
+    state.rules.movement,
     lead.pos,
     to,
     (p) => blockedForParty(state, p),
@@ -107,7 +108,7 @@ function moveParty(state: GameState, next: Pos): { units: Unit[]; party: string[
     } else if (isAdjacent(here, trail) && canStep(state.map, here, trail) && !occupied(trail, id)) {
       to = trail;
     } else {
-      const path = findPath(state.map, here, ahead, (p) => occupied(p, id) && !samePos(p, ahead));
+      const path = findPath(state.map, state.rules.movement, here, ahead, (p) => occupied(p, id) && !samePos(p, ahead));
       const step = path?.[0];
       if (step !== undefined && !samePos(step, ahead) && !occupied(step, id)) to = step;
     }

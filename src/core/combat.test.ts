@@ -4,7 +4,7 @@ import { apply, type Action } from "./actions";
 import { DEFAULT_SCENARIO } from "../scenarios";
 import { apOf, canAct, canAttack, combatOptions, nextEnemyMove, spotted, startCombat } from "./combat";
 import { hasLineOfSight, lineTiles } from "./los";
-import { KIND_DEFAULTS, MAX_AP, WEAPONS, type WeaponId } from "./rules";
+import { DEFAULT_RULES as R, type WeaponId } from "./rules";
 import { unitById, type GameState } from "./state";
 
 const PARTY: ScenarioDef["units"] = [
@@ -66,7 +66,7 @@ describe("starting combat", () => {
     expect(s.combat).toMatchObject({ side: "party", round: 1, acted: [] });
     expect(s.destination).toBeNull();
     expect(s.route).toEqual([]);
-    expect(apOf(s, "lead")).toBe(MAX_AP);
+    expect(apOf(s, "lead")).toBe(R.kinds.human.maxAp);
     // Exploring actions do nothing during a fight.
     expect(apply(s, { type: "travelTo", to: { x: 1, y: 1 } })).toBe(s);
     expect(apply(s, { type: "advance" })).toBe(s);
@@ -90,15 +90,15 @@ describe("moving in combat", () => {
     const from = pos(s0, "lead");
     const s1 = apply(s0, { type: "move", unitId: "lead", to: { x: from.x + 2, y: from.y } });
     expect(pos(s1, "lead")).toEqual({ x: from.x + 2, y: from.y });
-    expect(apOf(s1, "lead")).toBe(MAX_AP - 4);
+    expect(apOf(s1, "lead")).toBe(R.kinds.human.maxAp - 4);
     const s2 = apply(s1, { type: "move", unitId: "lead", to: { x: from.x + 3, y: from.y + 1 } });
-    expect(apOf(s2, "lead")).toBe(MAX_AP - 7);
+    expect(apOf(s2, "lead")).toBe(R.kinds.human.maxAp - 7);
   });
 
   it("refuses moves it can't afford, onto units, or out of turn", () => {
     const s0 = inCombat(layout, { x: 3, y: 1 });
     const from = pos(s0, "lead");
-    const tooFar = { x: from.x + MAX_AP / 2 + 1, y: from.y };
+    const tooFar = { x: from.x + R.kinds.human.maxAp / 2 + 1, y: from.y };
     expect(apply(s0, { type: "move", unitId: "lead", to: tooFar })).toBe(s0);
     expect(apply(s0, { type: "move", unitId: "lead", to: pos(s0, "comp") })).toBe(s0);
     expect(apply(s0, { type: "move", unitId: "dog-a", to: { x: 8, y: 0 } })).toBe(s0);
@@ -168,14 +168,14 @@ describe("turns", () => {
     expect(s.combat?.acted).toEqual(["dog-a", "dog-b"]);
     s = apply(s, { type: "enemyAct" }); // nobody left: new round
     expect(s.combat).toMatchObject({ side: "party", round: 2, acted: [] });
-    expect(apOf(s, "lead")).toBe(MAX_AP);
-    expect(apOf(s, "dog-a")).toBe(KIND_DEFAULTS.dog.maxAp);
+    expect(apOf(s, "lead")).toBe(R.kinds.human.maxAp);
+    expect(apOf(s, "dog-a")).toBe(R.kinds.dog.maxAp);
   });
 
   it("a dog next to a party member stays put", () => {
     const s0 = inCombat(["21.a...."], { x: 2, y: 0 });
     const s = run(s0, [{ type: "endTurn" }]);
-    const bites = Math.floor(KIND_DEFAULTS.dog.maxAp / WEAPONS.bite.apCost);
+    const bites = Math.floor(R.kinds.dog.maxAp / R.weapons.bite.apCost);
     expect(nextEnemyMove(s)).toMatchObject({ unitId: "dog-a", path: [], steps: Array(bites).fill({ type: "attack", target: "lead", weapon: "bite" }) });
   });
 
@@ -206,11 +206,11 @@ const attack = (unitId: string, targetId: string, weapon: WeaponId = "pistol"): 
 
 describe("attacks", () => {
   it("a hit spends AP and deals damage; the last hostile down wins the fight", () => {
-    const twoShots = 2 * WEAPONS.pistol.damage;
+    const twoShots = 2 * R.weapons.pistol.damage;
     const s0 = withUnits(startCombat(build(["1..a......"])), { "dog-a": { hp: twoShots } });
     const s1 = apply(s0, attack("lead", "dog-a"));
-    expect(apOf(s1, "lead")).toBe(MAX_AP - WEAPONS.pistol.apCost);
-    expect(unitById(s1, "dog-a")!.hp).toBe(twoShots - WEAPONS.pistol.damage);
+    expect(apOf(s1, "lead")).toBe(R.kinds.human.maxAp - R.weapons.pistol.apCost);
+    expect(unitById(s1, "dog-a")!.hp).toBe(twoShots - R.weapons.pistol.damage);
     expect(s1.events).toEqual([expect.objectContaining({ type: "attack", hit: true, effect: null })]);
     const s2 = apply(s1, attack("lead", "dog-a"));
     expect(unitById(s2, "dog-a")).toBeUndefined();
@@ -221,8 +221,8 @@ describe("attacks", () => {
   it("a miss spends the AP and does nothing else", () => {
     const s0 = startCombat(build(["1......=a."]));
     const s1 = apply(s0, attack("lead", "dog-a"));
-    expect(apOf(s1, "lead")).toBe(MAX_AP - WEAPONS.pistol.apCost);
-    expect(unitById(s1, "dog-a")!.hp).toBe(KIND_DEFAULTS.dog.maxHp);
+    expect(apOf(s1, "lead")).toBe(R.kinds.human.maxAp - R.weapons.pistol.apCost);
+    expect(unitById(s1, "dog-a")!.hp).toBe(R.kinds.dog.maxHp);
     expect(s1.events).toEqual([expect.objectContaining({ hit: false, damage: 0 })]);
   });
 
@@ -253,7 +253,7 @@ describe("knock-out, defeat and victory", () => {
   it("knocked-out units can't be attacked, and get up after a victory", () => {
     const s0 = withUnits(startCombat(build(["12..a....."])), {
       comp: { hp: 0, condition: "down" },
-      "dog-a": { hp: WEAPONS.pistol.damage },
+      "dog-a": { hp: R.weapons.pistol.damage },
     });
     const dog = unitById(s0, "dog-a")!;
     expect(dog).toBeDefined();
@@ -266,7 +266,7 @@ describe("knock-out, defeat and victory", () => {
 describe("the pack", () => {
   it("scatters once half of it is gone, and a dog out of sight has fled", () => {
     // Dog b runs right; from x=9 it's past the leader's sight range.
-    const s0 = withUnits(startCombat(build(["1a..b........."])), { "dog-a": { hp: WEAPONS.pistol.damage } });
+    const s0 = withUnits(startCombat(build(["1a..b........."])), { "dog-a": { hp: R.weapons.pistol.damage } });
     const s1 = apply(s0, attack("lead", "dog-a"));
     expect(unitById(s1, "dog-a")).toBeUndefined();
     expect(s1.combat).not.toBeNull();
@@ -282,10 +282,10 @@ describe("the pack", () => {
     const s0 = startCombat(build(["1...a....."]));
     const s1 = apply(apply(s0, { type: "endTurn" }), { type: "enemyAct" });
     expect(pos(s1, "dog-a")).toEqual({ x: 1, y: 0 });
-    const left = KIND_DEFAULTS.dog.maxAp - 6; // three straight steps
-    const bites = Math.floor(left / WEAPONS.bite.apCost);
+    const left = R.kinds.dog.maxAp - 6; // three straight steps
+    const bites = Math.floor(left / R.weapons.bite.apCost);
     expect(bites).toBeGreaterThan(0);
-    expect(unitById(s1, "lead")!.hp).toBe(KIND_DEFAULTS.human.maxHp - bites * WEAPONS.bite.damage);
+    expect(unitById(s1, "lead")!.hp).toBe(R.kinds.human.maxHp - bites * R.weapons.bite.damage);
   });
 });
 

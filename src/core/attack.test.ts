@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildState } from "../scenarios/types";
 import { assessAttack, coverAgainst } from "./attack";
-import { HIT_THRESHOLD, WEAPONS } from "./rules";
+import { DEFAULT_RULES as R } from "./rules";
 import { unitById, type GameState } from "./state";
 
 function build(layout: string[]): GameState {
@@ -18,7 +18,7 @@ function build(layout: string[]): GameState {
 
 const assess = (layout: string[]) => {
   const s = build(layout);
-  return assessAttack(s.map, unitById(s, "shooter")!, unitById(s, "dog")!);
+  return assessAttack(s, unitById(s, "shooter")!, unitById(s, "dog")!);
 };
 
 describe("cover", () => {
@@ -92,10 +92,10 @@ describe("attacks", () => {
   it("melee reaches only adjacent targets and always hits", () => {
     const s = build(["a1."]);
     const dog = unitById(s, "dog")!, shooter = unitById(s, "shooter")!;
-    expect(assessAttack(s.map, dog, shooter)).toMatchObject({ blocker: null, hit: true });
+    expect(assessAttack(s, dog, shooter)).toMatchObject({ blocker: null, hit: true });
     const far = build(["a.1"]);
-    expect(assessAttack(far.map, unitById(far, "dog")!, unitById(far, "shooter")!).blocker).toBe("out-of-range");
-    expect(WEAPONS.bite.melee).toBe(true);
-    expect(HIT_THRESHOLD).toBeGreaterThan(0);
+    expect(assessAttack(far, unitById(far, "dog")!, unitById(far, "shooter")!).blocker).toBe("out-of-range");
+    expect(R.weapons.bite.melee).toBe(true);
+    expect(R.combat.hitThreshold).toBeGreaterThan(0);
   });
 });

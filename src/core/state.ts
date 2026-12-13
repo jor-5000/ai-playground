@@ -1,6 +1,6 @@
 import { samePos, type Pos } from "./grid";
 import type { GridMap } from "./map";
-import type { AmmoType, WeaponId } from "./rules";
+import type { AmmoType, Rules, WeaponId } from "./rules";
 
 export type Faction = "party" | "hostile";
 export type UnitKind = "human" | "dog";
@@ -28,6 +28,8 @@ export interface Unit {
   readonly pos: Pos;
   readonly hp: number;
   readonly maxHp: number;
+  /** AP at the start of every round. */
+  readonly maxAp: number;
   /** The unit's main weapon; humans also always have a melee fallback (rules.ts). */
   readonly weapon: WeaponId;
   /** Rounds in the weapon's magazine (0 for weapons without ammo). */
@@ -83,6 +85,8 @@ export type CombatEvent =
  */
 export interface GameState {
   readonly scenarioId: string;
+  /** Every tunable number the rules read (rules.ts). Changed only by the `setRules` action. */
+  readonly rules: Rules;
   readonly map: GridMap;
   readonly units: readonly Unit[];
   /** Party unit ids in marching order; the first is the leader. */

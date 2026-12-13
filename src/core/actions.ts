@@ -1,7 +1,7 @@
 import { attackUnit, endTurn, enemyAct, moveUnit, reloadUnit } from "./combat";
 import { advance, travelTo } from "./explore";
 import type { Pos } from "./grid";
-import type { WeaponId } from "./rules";
+import type { Rules, WeaponId } from "./rules";
 import type { GameState } from "./state";
 
 /**
@@ -22,6 +22,11 @@ import type { GameState } from "./state";
  * - `endTurn`: the player hands the turn to the hostiles.
  * - `enemyAct`: the next hostile acts (the loop dispatches these one by one so each can be
  *   watched); after the last one, a new round starts.
+ *
+ * Tuning:
+ * - `setRules`: replaces the tunable numbers (rules.ts) from the next action on. Logged like
+ *   any other action, so a game tuned mid-play still replays exactly. Numbers copied onto
+ *   units when the scenario starts (HP, AP per round, weapon) don't change until a restart.
  */
 export type Action =
   | { readonly type: "travelTo"; readonly to: Pos }
@@ -30,7 +35,8 @@ export type Action =
   | { readonly type: "attack"; readonly unitId: string; readonly targetId: string; readonly weapon: WeaponId }
   | { readonly type: "reload"; readonly unitId: string }
   | { readonly type: "endTurn" }
-  | { readonly type: "enemyAct" };
+  | { readonly type: "enemyAct" }
+  | { readonly type: "setRules"; readonly rules: Rules };
 
 /**
  * Applies one action. `events` on the result describes what this action did (hits,
@@ -53,6 +59,7 @@ function step(state: GameState, action: Action): GameState {
     case "reload": return reloadUnit(state, action.unitId);
     case "endTurn": return endTurn(state);
     case "enemyAct": return enemyAct(state);
+    case "setRules": return { ...state, rules: action.rules };
   }
 }
 

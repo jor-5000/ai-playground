@@ -4,7 +4,6 @@
 // The view is flat top-down with solid-colour placeholders (spec: Presentation and input).
 
 import type { Rating } from "../core/attack";
-import { maxApOf } from "../core/combat";
 import type { Pos } from "../core/grid";
 import { tileAt } from "../core/map";
 import type { Weapon } from "../core/rules";
@@ -56,14 +55,6 @@ const TRACER_MS = 180;
 /** How long a dead or fled unit takes to fade out. */
 const FADE_MS = 450;
 
-/** Walking speed on screen, the same for every unit: ms per tile of distance. */
-export const WALK_MS_PER_TILE = 200;
-
-/** How long walking from a to b takes on screen (straight-line distance, constant speed). */
-export function walkDuration(a: Pos, b: Pos): number {
-  return Math.hypot(b.x - a.x, b.y - a.y) * WALK_MS_PER_TILE;
-}
-
 const MIN_TILE = 24; // CSS px; below this, the camera scrolls instead of shrinking
 const MAX_TILE = 56;
 
@@ -72,6 +63,8 @@ interface Anim {
   readonly points: readonly Pos[]; // first is where the walk starts (may be fractional)
   readonly start: number;
   readonly duration: number;
+  /** The walking speed it started with (a speed change applies to the next walk). */
+  readonly msPerTile: number;
 }
 
 /** Hovering a hostile in combat: what attacking it would be like. */
@@ -171,6 +164,9 @@ export class View {
   private readonly ghosts = new Map<string, Ghost>();
   private floats: Float[] = [];
 
+  /** Walking speed on screen, the same for every unit: ms per tile of distance (tunable). */
+  walkMsPerTile = 200;
+
   constructor(private readonly canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("2D canvas not supported");
@@ -221,7 +217,7 @@ export class View {
       const last = path?.[path.length - 1];
       const via = path && last && last.x === to.x && last.y === to.y ? path : [to];
       const points = [from, ...via];
-      this.anims.set(u.id, { points, start: now, duration: polylineLength(points) * WALK_MS_PER_TILE });
+      this.anims.set(u.id, { points, start: now, duration: polylineLength(points) * this.walkMsPerTile, msPerTile: this.walkMsPerTile });
     }
     this.shown.set(u.id, to);
   }
@@ -268,6 +264,11 @@ export class View {
   }
 
   /** When everything already set going (walks, hits, fades) will have played out. */
+  /** How long walking from a to b takes on screen (straight-line distance, constant speed). */
+  walkDuration(a: Pos, b: Pos): number {
+    return Math.hypot(b.x - a.x, b.y - a.y) * this.walkMsPerTile;
+  }
+
   animationsEnd(): number {
     let end = this.movesEnd();
     for (const f of this.floats) end = Math.max(end, f.start + HIT_GAP_MS);
@@ -338,7 +339,7 @@ export class View {
       this.drawUnit(u, at, u.id === leadId, u.id === preview.selected, condition);
       if ((fighting || hp < u.maxHp) && condition !== "subdued") this.drawHp(at, hp, u.maxHp, u.faction === "party");
       if (fighting && u.faction === "party" && condition === "standing") {
-        this.drawAp(at, state.combat?.ap[u.id] ?? 0, maxApOf(u));
+        this.drawAp(at, state.combat?.ap[u.id] ?? 0, u.maxAp);
       }
     }
     this.drawGhosts(now);
@@ -553,7 +554,7 @@ export class View {
       return end;
     }
     // Walk the polyline at constant speed.
-    let dist = Math.max(0, elapsed) / WALK_MS_PER_TILE;
+    let dist = Math.max(0, elapsed) / a.msPerTile;
     for (let i = 1; i < a.points.length; i++) {
       const p = a.points[i - 1]!, q = a.points[i]!;
       const seg = Math.hypot(q.x - p.x, q.y - p.y);

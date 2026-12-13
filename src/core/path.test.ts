@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
+import type { Pos } from "./grid";
 import type { GridMap, TileKind } from "./map";
-import { findPath, pathCost } from "./path";
+import { findPath as find, pathCost } from "./path";
+import { DEFAULT_RULES } from "./rules";
+
+const costs = DEFAULT_RULES.movement;
+const findPath = (map: GridMap, from: Pos, to: Pos, blocked?: (p: Pos) => boolean): Pos[] | null =>
+  find(map, costs, from, to, blocked);
 
 function grid(rows: string[]): GridMap {
   const chars: Record<string, TileKind> = { "#": "wall", ".": "floor", "=": "low" };
@@ -26,7 +32,7 @@ describe("findPath", () => {
     const map = grid(["...", "...", "..."]);
     const path = findPath(map, { x: 0, y: 0 }, { x: 2, y: 2 })!;
     expect(path).toEqual([{ x: 1, y: 1 }, { x: 2, y: 2 }]);
-    expect(pathCost({ x: 0, y: 0 }, path)).toBe(6); // two diagonals at 3
+    expect(pathCost(costs, { x: 0, y: 0 }, path)).toBe(6); // two diagonals at 3
   });
 
   it("does not cut corners past walls", () => {

@@ -1,15 +1,18 @@
 import { apply, planRoute, type Action } from "./core/actions";
 import { assessAttack, weaponsOf } from "./core/attack";
 import { apOf, canAct, canAttack, combatPath, isStanding, nextEnemyMove } from "./core/combat";
-import { WEAPONS, type WeaponId } from "./core/rules";
+import type { WeaponId } from "./core/rules";
 import { samePos, type Pos } from "./core/grid";
 import { pathCost, reachable } from "./core/path";
 import { leader, unitAt, unitById, type GameState, type Unit } from "./core/state";
 import { CameraPad } from "./render/camera-pad";
 import { Hud } from "./render/hud";
-import { attackText, NO_PREVIEW, View, walkDuration, type AttackPreview, type OddsBadge, type Preview } from "./render/view";
+import { TuningPanel } from "./render/tuning-panel";
+import { attackText, NO_PREVIEW, View, type AttackPreview, type OddsBadge, type Preview } from "./render/view";
 import { DEFAULT_SCENARIO, findScenario } from "./scenarios";
 import { buildState } from "./scenarios/types";
+import { readTuning, resolve, withOverrides, writeTuning, type KeyValueStore } from "./tuning/store";
+import type { Tree } from "./tuning/tree";
 
 /** Pause after each enemy's move so the turn can be followed. */
 const ENEMY_PAUSE_MS = 250;
@@ -29,10 +32,25 @@ if (requested !== null && scenario.id !== requested) {
   console.warn(`Unknown scenario '${requested}', loading '${scenario.id}'`);
 }
 
-const initial = buildState(scenario);
+// Tuned numbers (the debug panel) persist in the browser and apply from the start.
+const storage: KeyValueStore | null = (() => {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+})();
+const stored = readTuning(storage);
+let tuning = stored.tuning;
+let tuned = resolve(scenario, tuning);
+/** What this run of the scenario started with: restart-only changes wait until they differ from it. */
+const startedWith = tuned.values;
+
+const initial = buildState(scenario, tuned.values.rules, tuned.values.scenario);
 let state: GameState = initial;
 const log: Action[] = [];
 const view = new View(canvas);
+view.walkMsPerTile = tuned.values.display.walkMsPerTile;
 
 // Input-only state: which party unit the player is commanding in combat. Not part of the
 // game state, because it changes nothing in the rules.
@@ -65,7 +83,7 @@ function dispatch(action: Action, now = performance.now(), paths?: ReadonlyMap<s
   }
   if (action.type === "advance") {
     // The leader's next step starts when this one ends on screen.
-    nextStepAt = now + walkDuration(leader(before).pos, leader(state).pos);
+    nextStepAt = now + view.walkDuration(leader(before).pos, leader(state).pos);
   }
   if (state.combat?.side === "party") keepSelectionUseful();
   else selected = null;
@@ -121,11 +139,11 @@ function updatePreview(): void {
     return;
   }
   const ap = apOf(state, unit.id);
-  const reach = reachable(state.map, unit.pos, ap, (p) => unitAt(state, p) !== undefined).map((r) => r.pos);
+  const reach = reachable(state.map, state.rules.movement, unit.pos, ap, (p) => unitAt(state, p) !== undefined).map((r) => r.pos);
   // Hovering a unit shows no path: a party unit is to select, a hostile to attack.
   const onUnit = hover !== null ? unitAt(state, hover) : undefined;
   const path = hover && !onUnit ? combatPath(state, unit.id, hover) : null;
-  const cost = path ? pathCost(unit.pos, path) : null;
+  const cost = path ? pathCost(state.rules.movement, unit.pos, path) : null;
   const affordable = cost !== null && cost <= ap;
   // The odds against every hostile from where the unit would stand.
   const from = path && path.length > 0 && affordable ? hover! : unit.pos;
@@ -145,12 +163,12 @@ function updatePreview(): void {
 /** The weapon a click on a hostile attacks with: the unit's own, or its melee fallback. */
 function weaponFor(u: Unit): WeaponId {
   if (!meleeMode.has(u.id)) return u.weapon;
-  return weaponsOf(u).find((w) => WEAPONS[w].melee) ?? u.weapon;
+  return weaponsOf(state.rules, u).find((w) => state.rules.weapons[w].melee) ?? u.weapon;
 }
 
 function attackPreview(attacker: Unit, target: Unit): AttackPreview {
   const weapon = weaponFor(attacker);
-  const a = assessAttack(state.map, attacker, target, attacker.pos, weapon);
+  const a = assessAttack(state, attacker, target, attacker.pos, weapon);
   const tone = a.blocker ? "blocked" : a.rating;
   const modifiers = a.blocker ? [] : [...a.modifiers];
   if (a.weapon.subdues && target.kind === "human") modifiers.push("subdues");
@@ -170,7 +188,7 @@ function oddsFrom(unit: Unit, from: Pos, apThere: number): OddsBadge[] {
   const weapon = weaponFor(unit);
   for (const h of state.units) {
     if (h.faction !== "hostile" || !isStanding(h)) continue;
-    const a = assessAttack(state.map, unit, h, from, weapon);
+    const a = assessAttack(state, unit, h, from, weapon);
     if (a.blocker === null) out.push({ target: h.id, tone: a.rating, affordable: apThere >= a.weapon.apCost });
   }
   return out;
@@ -198,6 +216,7 @@ function frame(now: number): void {
     gameOver: state.outcome === "defeat" && settled,
   });
   view.setBottomInset(hud.coveredBottom(), "hud");
+  tuningPanel.setBottom(hud.coveredBottom());
   cameraPad.update(now);
   requestAnimationFrame(frame);
 }
@@ -267,6 +286,40 @@ const hud = new Hud(document.querySelector<HTMLElement>("#hud")!, {
 });
 const cameraPad = new CameraPad(document.querySelector<HTMLElement>("#camera-pad")!, view);
 
+/**
+ * The player changed the tuning: store it, then apply what can apply now. Rules go into the
+ * game through the logged `setRules` action; the walking speed is display only. Party stats,
+ * kind stats and ammo wait for a restart.
+ */
+function retune(overrides: Tree): void {
+  const checked = resolve(scenario, withOverrides(tuning, scenario, overrides));
+  tuning = withOverrides(tuning, scenario, checked.overrides);
+  tuned = resolve(scenario, tuning);
+  writeTuning(storage, tuning);
+  view.walkMsPerTile = tuned.values.display.walkMsPerTile;
+  if (JSON.stringify(tuned.values.rules) !== JSON.stringify(state.rules)) {
+    dispatch({ type: "setRules", rules: tuned.values.rules });
+  }
+  tuningPanel.showNotice(checked.dropped.length > 0 ? ["Ignored:", ...checked.dropped] : []);
+  tuningPanel.update(tuned, startedWith, partyNames);
+}
+
+const partyNames = Object.fromEntries(state.units.map((u) => [u.id, u.name]));
+const tuningPanel = new TuningPanel(
+  document.querySelector<HTMLElement>("#tuning")!,
+  document.querySelector<HTMLButtonElement>("#tune-button")!,
+  { onChange: retune, onRestart: () => location.reload() },
+);
+tuningPanel.update(tuned, startedWith, partyNames);
+const loadProblems = [...(stored.problem ? [stored.problem] : []), ...tuned.dropped];
+if (loadProblems.length > 0) {
+  console.warn("Tuning: ignored stored settings", loadProblems);
+  tuningPanel.showNotice(["Some stored settings were ignored:", ...loadProblems]);
+  tuningPanel.toggle(true);
+  // Store the cleaned-up version, so the notice doesn't come back every load.
+  if (tuned.dropped.length > 0) writeTuning(storage, withOverrides(tuning, scenario, tuned.overrides));
+}
+
 function canvasPoint(e: PointerEvent): { x: number; y: number } {
   const r = canvas!.getBoundingClientRect();
   return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -285,6 +338,14 @@ canvas.addEventListener("pointerdown", (e) => {
   if (t !== null) clickTile(t);
 });
 addEventListener("keydown", (e) => {
+  const target = e.target instanceof HTMLElement ? e.target : null;
+  if (e.code === "Backquote" && !(target instanceof HTMLTextAreaElement)) {
+    e.preventDefault();
+    tuningPanel.toggle();
+    return;
+  }
+  // Typing in the tuning panel (or using its buttons) isn't playing the game.
+  if (target?.closest("#tuning")) return;
   if (e.code === "Space" || e.code === "Enter") {
     e.preventDefault();
     endTurn();
