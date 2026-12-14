@@ -54,13 +54,16 @@ Build order and progress: `docs/plan.md`.
   overflows; `tuning-panel.ts` is the debug tuning drawer. Flat top-down, solid-colour
   placeholders.
 - `src/scenarios/`: test scenarios as typed data (ASCII layout + units), loaded by
-  `?scenario=<id>` (`dog-pack` is the default; also `firefight`).
+  `?scenario=<id>` (`dog-pack`, `firefight`). Without one, the page opens on a scenario menu
+  (`render/menu.ts`) listing `SCENARIOS` in `scenarios/index.ts`: register new ones there,
+  with a one-line `summary`.
 - `src/tuning/`: the debug tuning (a user request, to adjust numbers while playing).
   `schema.ts` lists what's tunable and its limits (`FIELDS`: a new tunable number needs an
   entry there, or the panel shows it read-only); `store.ts` keeps only the changed values in
   `localStorage` (`ai-playground:tuning:v1`), checked against the defaults on load.
-  Party stats, kind stats and ammo apply on restart; everything else at once.
-- `src/main.ts`: game loop, input (and the input-only combat selection), paces the enemy
+  Party stats, kind stats and the starting pool apply on restart; everything else at once.
+- `src/main.ts`: the entry; starts the scenario in the URL or shows the menu.
+  `src/game.ts`: game loop, input (and the input-only combat selection), paces the enemy
   turn, `window.__game` debug handle.
 - Unit tests sit next to the code (`*.test.ts`, Vitest). Numbers that stand in for
   parked design decisions are marked `PLACEHOLDER`.

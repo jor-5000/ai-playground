@@ -21,7 +21,8 @@ node .claude/skills/verify-game/verify.cjs --target dist --query "scenario=dog-p
 - `--target live` loads https://jor-5000.github.io/ai-playground/ — use it after
   a push to confirm the deploy (allow ~1 min for the Actions workflow).
 - `--query` is appended to the URL: `scenario=<id>` loads a test scenario
-  (ids in `src/scenarios/index.ts`). Without it the default scenario loads.
+  (ids in `src/scenarios/index.ts`). Without it the page shows the scenario menu (links to
+  `?scenario=<id>`), and `window.__game` doesn't exist until one is chosen.
 - `--device "iPhone 13"` emulates a phone or tablet (any Playwright device name: viewport,
   touch, coarse pointer). Use it for anything layout- or touch-related; the default is a
   900×600 desktop window with a mouse.

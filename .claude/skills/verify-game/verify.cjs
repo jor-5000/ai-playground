@@ -84,8 +84,13 @@ function arg(name, def) {
   if (query) url += `?${query}`;
   const res = await page.goto(url, { waitUntil: "networkidle" });
   console.log(`loaded ${url} -> ${res && res.status()}`);
-  await page.waitForFunction(() => window.__game !== undefined, null, { timeout: 5000 })
-    .catch(() => problems.push("window.__game never appeared (game failed to start?)"));
+  // A scenario starts the game; without one (or with an unknown id) the page shows the
+  // scenario menu instead.
+  await page.waitForFunction(() => window.__game !== undefined || document.querySelector("#menu .menu-item"), null, { timeout: 5000 })
+    .catch(() => {});
+  const started = await page.evaluate(() => window.__game !== undefined);
+  if (/(^|&)scenario=/.test(query) && !started) problems.push("window.__game never appeared (unknown scenario, or the game failed to start)");
+  if (!started && !(await page.$("#menu .menu-item"))) problems.push("neither the game nor the scenario menu appeared");
 
   for (const step of steps) {
     const [op, ...a] = step.split(":");

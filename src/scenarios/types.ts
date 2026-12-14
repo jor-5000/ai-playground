@@ -48,6 +48,8 @@ function unitFromDef(def: UnitDef, pos: Unit["pos"], rules: Rules, setup: Scenar
 export interface ScenarioDef {
   readonly id: string;
   readonly title: string;
+  /** One line for the scenario menu: what it is and what it tests. */
+  readonly summary?: string;
   /**
    * ASCII map, one string per row: `#` wall, `.` floor, `=` low obstacle.
    * Any other character is a unit marker from `units` standing on floor.

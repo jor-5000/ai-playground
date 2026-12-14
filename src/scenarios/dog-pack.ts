@@ -5,6 +5,7 @@ import type { ScenarioDef } from "./types";
 export const dogPack: ScenarioDef = {
   id: "dog-pack",
   title: "Dog pack in the open",
+  summary: "Two survivors against four feral dogs, little cover. Movement, attacks, the pack.",
   layout: [
     "########################",
     "#......................#",

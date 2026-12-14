@@ -9,6 +9,7 @@ import type { ScenarioDef } from "./types";
 export const firefight: ScenarioDef = {
   id: "firefight",
   title: "Firefight at the yard",
+  summary: "Three against three raiders behind cover, with a flanking route. Guns, ammo, the inventory.",
   layout: [
     "############################",
     "#..........................#",
