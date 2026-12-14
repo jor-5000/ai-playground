@@ -1,6 +1,6 @@
 import { samePos, type Pos } from "./grid";
 import type { GridMap } from "./map";
-import type { AmmoType, Rules, WeaponId } from "./rules";
+import type { ItemId, Rules, WeaponId } from "./rules";
 
 export type Faction = "party" | "hostile";
 export type UnitKind = "human" | "dog";
@@ -34,13 +34,24 @@ export interface Unit {
   readonly weapon: WeaponId;
   /** Rounds in the weapon's magazine (0 for weapons without ammo). */
   readonly loaded: number;
-  /** Spare rounds a hostile carries for reloading; null for the party, who share `GameState.ammo`. */
+  /** Spare rounds a hostile carries for reloading; null for the party, who use the inventory. */
   readonly reserve: number | null;
+  /**
+   * The party's quick-use slots (`QUICK_SLOTS` of them; empty for hostiles): items in them
+   * cost normal AP in combat, unlike anything taken from the shared pool.
+   */
+  readonly quick: readonly (Stack | null)[];
   readonly condition: Condition;
   /** How a hostile behaves; null for the party. */
   readonly profile: Profile | null;
   /** Which pack a `pack` hostile belongs to (they scatter together). */
   readonly pack: string | null;
+}
+
+/** Some number of one item. */
+export interface Stack {
+  readonly item: ItemId;
+  readonly count: number;
 }
 
 export type Side = "party" | "hostile";
@@ -75,6 +86,7 @@ export type CombatEvent =
       readonly effect: AttackEffect | null;
     }
   | { readonly type: "reload"; readonly unit: string; readonly rounds: number }
+  | { readonly type: "heal"; readonly unit: string; readonly target: string; readonly amount: number }
   | { readonly type: "fled"; readonly unit: string; readonly at: Pos }
   | { readonly type: "victory" }
   | { readonly type: "defeat" };
@@ -98,10 +110,10 @@ export interface GameState {
   /** The fight in progress, or null while exploring. */
   readonly combat: CombatState | null;
   /**
-   * The party's spare ammo by type, for reloading. A slice of the shared inventory pool
-   * (spec: Inventory), which comes with the `loot-pressure` milestone.
+   * The party's shared inventory (spec: Inventory), one stack per item in `ITEM_IDS` order.
+   * What characters have equipped (weapon, quick slots) is on the units.
    */
-  readonly ammo: Readonly<Partial<Record<AmmoType, number>>>;
+  readonly pool: readonly Stack[];
   /** Set when the whole party is knocked out: the game is over and nothing more happens. */
   readonly outcome: "defeat" | null;
   /** What the most recent action did; empty when it did nothing worth showing. */

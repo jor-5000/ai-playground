@@ -28,12 +28,14 @@ export const firefight: ScenarioDef = {
     "############################",
   ],
   units: [
-    { marker: "1", id: "lead", name: "Lead", faction: "party", kind: "human", weapon: "pistol" },
-    { marker: "2", id: "second", name: "Second", faction: "party", kind: "human", weapon: "rifle" },
-    { marker: "3", id: "third", name: "Third", faction: "party", kind: "human", weapon: "pistol" },
+    { marker: "1", id: "lead", name: "Lead", faction: "party", kind: "human", weapon: "pistol", quick: [{ item: "ammo-9mm", count: 6 }] },
+    { marker: "2", id: "second", name: "Second", faction: "party", kind: "human", weapon: "rifle", quick: [{ item: "ammo-rifle", count: 10 }] },
+    { marker: "3", id: "third", name: "Third", faction: "party", kind: "human", weapon: "pistol", quick: [{ item: "ammo-9mm", count: 6 }] },
     { marker: "a", id: "raider-a", name: "Raider", faction: "hostile", kind: "human", weapon: "rifle", reserve: 5 },
     { marker: "b", id: "raider-b", name: "Raider", faction: "hostile", kind: "human", weapon: "pistol", reserve: 6 },
     { marker: "c", id: "raider-c", name: "Raider", faction: "hostile", kind: "human", weapon: "pistol", reserve: 6, profile: "coward" },
   ],
-  ammo: { "9mm": 12, rifle: 10 }, // PLACEHOLDER
+  // PLACEHOLDER: the spare ammo is in quick slots, so reloading costs what it did before the
+  // inventory; the medkit is in the pool, so using it costs the pool AP on top.
+  pool: { medkit: 1 },
 };

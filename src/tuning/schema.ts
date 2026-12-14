@@ -1,4 +1,4 @@
-import { AMMO_TYPES, DEFAULT_RULES, WEAPON_IDS, type Rules } from "../core/rules";
+import { DEFAULT_RULES, ITEM_IDS, WEAPON_IDS, type Rules } from "../core/rules";
 import { scenarioSetup, type ScenarioDef, type ScenarioSetup } from "../scenarios/types";
 import type { Leaf, Path, Tree } from "./tree";
 
@@ -14,7 +14,7 @@ export const DEFAULT_DISPLAY: Display = { walkMsPerTile: 200 };
 
 /**
  * Everything tunable for one scenario: the rules (shared by every scenario), the display,
- * and this scenario's party stats and ammo.
+ * and this scenario's party stats and starting pool.
  */
 export interface Tunables {
   readonly rules: Rules;
@@ -76,6 +76,16 @@ const FIELDS: readonly (readonly [string, Field])[] = [
   ["rules.weapons.*.magazine", int("Magazine", 0, 50, { hint: "Weapons start full on restart." })],
   ["rules.weapons.*.subdues", { label: "Subdues humans", kind: "bool" }],
 
+  ["rules.items.*.name", fixed("Name")],
+  ["rules.items.*.kind", fixed("Kind")],
+  ["rules.items.*.weapon", fixed("Weapon")],
+  ["rules.items.*.ammo", fixed("Ammo")],
+  ["rules.items.*.weight", int("Weight (g)", 0, 50000, { hint: "Per item; per round for ammo." })],
+  ["rules.items.*.slotMax", int("Per quick slot", 0, 999, { hint: "0: can't go in a quick slot." })],
+  ["rules.items.*.heal", int("Heals (HP)", 0, 99)],
+  ["rules.items.*.apCost", int("Use (AP)", 0, 30, { hint: "Plus the pool cost when taken from the pool." })],
+  ["rules.inventory.poolAp", int("Pool cost in combat (AP)", 0, 30, { hint: "Extra AP for anything taken from or put into the pool mid-fight." })],
+
   ["rules.kinds.*.maxHp", int("HP", 1, 99, { restart: true })],
   ["rules.kinds.*.maxAp", int("AP per round", 1, 60, { restart: true })],
   ["rules.kinds.*.weapon", { label: "Weapon", kind: "choice", options: WEAPON_IDS, restart: true }],
@@ -90,7 +100,7 @@ const FIELDS: readonly (readonly [string, Field])[] = [
   ["scenario.party.*.maxHp", int("HP", 1, 99, { restart: true })],
   ["scenario.party.*.maxAp", int("AP per round", 1, 60, { restart: true })],
   ["scenario.party.*.weapon", { label: "Weapon", kind: "choice", options: WEAPON_IDS, restart: true }],
-  ...AMMO_TYPES.map((t): readonly [string, Field] => [`scenario.ammo.${t}`, int(`Spare ${t}`, 0, 999, { restart: true })]),
+  ...ITEM_IDS.map((t): readonly [string, Field] => [`scenario.pool.${t}`, int(DEFAULT_RULES.items[t].name, 0, 999, { restart: true })]),
 ];
 
 function matches(pattern: string, path: Path): boolean {

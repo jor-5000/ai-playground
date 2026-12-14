@@ -4,7 +4,8 @@
 // hidden while exploring.
 
 import { weaponsOf } from "../core/attack";
-import { canReload, isStanding, spareRounds } from "../core/combat";
+import { canReload, isStanding, reloadCost, spareRounds } from "../core/combat";
+import type { Place } from "../core/inventory";
 import { unitById, type GameState, type Unit } from "../core/state";
 
 export interface HudHandlers {
@@ -12,6 +13,8 @@ export interface HudHandlers {
   onSelect: (unitId: string) => void;
   onReload: (unitId: string) => void;
   onSwitchWeapon: (unitId: string) => void;
+  /** Open the inventory with the item at `place` picked. */
+  onOpenInventory: (place: Place) => void;
   onRestart: () => void;
 }
 
@@ -61,8 +64,10 @@ export class Hud {
       const row = el.closest<HTMLElement>("[data-unit]");
       const id = row?.dataset.unit;
       if (!id) return;
+      const slot = el.closest<HTMLElement>("[data-slot]");
       if (el.closest(".hud-reload")) handlers.onReload(id);
       else if (el.closest(".hud-weapon")) handlers.onSwitchWeapon(id);
+      else if (slot) handlers.onOpenInventory({ type: "quick", unit: id, slot: Number(slot.dataset["slot"]) });
       handlers.onSelect(id);
     });
   }
@@ -85,7 +90,7 @@ export class Hud {
     const reload = gun.ammo === null
       ? ""
       : `<button class="hud-reload" type="button" ${yours && canReload(state, u) ? "" : "disabled"}
-          title="Reload (R) · ${state.rules.combat.reloadAp} AP">Reload</button>`;
+          title="Reload (R) · ${reloadCost(state, u)} AP${reloadCost(state, u) > state.rules.combat.reloadAp ? " (from the pool)" : ""}">Reload</button>`;
     return `<span class="hud-gear">
         <button class="hud-weapon" type="button" ${switchable ? "" : "disabled"}
           title="Switch weapon (Q)">${active.name}</button>
@@ -93,13 +98,22 @@ export class Hud {
       </span>`;
   }
 
+  /** The quick-use slots; clicking one opens the inventory on it. */
+  private quickLine(state: GameState, u: Unit): string {
+    const chips = u.quick.map((s, slot) => {
+      const text = s ? `${state.rules.items[s.item].name}${s.count > 1 ? ` ×${s.count}` : ""}` : "—";
+      return `<button type="button" data-slot="${slot}" class="${s ? "" : "empty"}" title="Quick slot ${slot + 1}: open the inventory">${text}</button>`;
+    });
+    return `<span class="hud-quick">${chips.join("")}</span>`;
+  }
+
   update(state: GameState, selected: string | null, extras: HudExtras): void {
     const c = state.combat;
     const party = state.party.map((id) => unitById(state, id));
     // Rebuild only when something shown changed.
     const key = JSON.stringify([
-      c, selected, extras.notice, extras.gameOver, [...extras.melee], state.ammo,
-      party.map((u) => [u?.hp, u?.condition, u?.loaded]),
+      c, selected, extras.notice, extras.gameOver, [...extras.melee], state.pool,
+      party.map((u) => [u?.hp, u?.condition, u?.loaded, u?.weapon, u?.quick]),
     ]);
     if (key === this.last) return;
     this.last = key;
@@ -133,6 +147,7 @@ export class Hud {
           <span class="hud-hp">${u.hp}/${u.maxHp} HP</span>
           ${status}
           ${this.weaponLine(state, u, extras.melee.has(u.id), yours)}
+          ${this.quickLine(state, u)}
         </div>`;
       })
       .join("");

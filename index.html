@@ -89,6 +89,56 @@
     .pad-centre { font-size: 18px; color: #8f969d; }
     .pad-centre.active { color: #ffd479; }
 
+    /* Inventory screen (src/render/inventory-screen.ts). */
+    #inventory-button {
+      position: fixed; top: 8px; left: 8px; z-index: 20;
+      font: 700 13px/1 ui-sans-serif, system-ui, sans-serif; padding: 6px 10px; border-radius: 5px; border: 0;
+      cursor: pointer; background: rgba(13, 15, 16, 0.75); color: #dfe3e6;
+    }
+    #inventory-button kbd { font: 11px ui-monospace, monospace; opacity: 0.6; margin-left: 4px; }
+    #inventory-button.on { visibility: hidden; }
+    #inventory {
+      /* Below the turn banner, so whose turn it is stays visible. */
+      position: fixed; top: 44px; left: 8px; z-index: 25; width: 600px; max-width: calc(100vw - 16px);
+      max-height: calc(100vh - 160px); display: flex; flex-direction: column; border-radius: 8px;
+      background: rgba(20, 22, 24, 0.96); color: #dfe3e6; font: 14px/1.35 ui-sans-serif, system-ui, sans-serif;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45); user-select: none;
+    }
+    #inventory[hidden] { display: none; }
+    #inventory button {
+      font: inherit; cursor: pointer; border: 0; border-radius: 4px; padding: 3px 8px;
+      background: rgba(255, 255, 255, 0.1); color: inherit; text-align: left;
+    }
+    #inventory button:disabled { opacity: 0.4; cursor: default; }
+    .inv-head { display: flex; align-items: baseline; gap: 10px; padding: 8px 10px; border-bottom: 1px solid #333; flex-wrap: wrap; }
+    .inv-weight { color: #b8bec5; font-variant-numeric: tabular-nums; }
+    .inv-sub { color: #ffd479; font-size: 13px; }
+    #inventory .inv-close { margin-left: auto; font-size: 18px; line-height: 1; padding: 0 6px; }
+    .inv-body { display: flex; gap: 12px; padding: 8px 10px; overflow-y: auto; min-height: 0; }
+    .inv-pool { flex: 1 1 0; display: flex; flex-direction: column; gap: 3px; min-width: 150px; }
+    #inventory .inv-pool .inv-item { flex: none; }
+    .inv-title, .inv-name { font-weight: 700; color: #fff; margin-bottom: 2px; }
+    .inv-none, .inv-hint { color: #8f969d; margin: 0; }
+    .inv-members { flex: 2 1 0; display: flex; gap: 8px; flex-wrap: wrap; align-content: flex-start; }
+    .inv-member { flex: 1 1 150px; padding: 6px 8px; border-radius: 6px; background: rgba(78, 161, 255, 0.12); }
+    .inv-member.dim { opacity: 0.45; }
+    .inv-hp { font-weight: 400; color: #6fd08c; font-variant-numeric: tabular-nums; }
+    .inv-slot { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
+    .inv-label { width: 56px; flex: none; font-size: 12px; color: #8f969d; }
+    #inventory .inv-item { flex: 1; display: flex; justify-content: space-between; gap: 8px; }
+    #inventory .inv-item.picked { background: #ffd479; color: #0d0f10; }
+    .inv-item.empty { flex: 1; color: #5b6168; padding: 3px 8px; }
+    .inv-w { color: #8f969d; font-variant-numeric: tabular-nums; }
+    .inv-item.picked .inv-w { color: #3a3f44; }
+    .inv-choices { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 8px 10px; border-top: 1px solid #333; }
+    #inventory .inv-choices button { background: rgba(255, 212, 121, 0.18); }
+    .inv-ap { color: #ffd479; margin-left: 4px; }
+    .hud-quick { display: flex; gap: 4px; margin-top: 2px; font-size: 12px; }
+    .hud-quick button {
+      font: inherit; padding: 1px 6px; border-radius: 4px; border: 0; cursor: pointer;
+      background: rgba(255, 255, 255, 0.08); color: #b8bec5; white-space: nowrap;
+    }
+    .hud-quick button.empty { color: #5b6168; }
     /* Debug tuning panel (src/render/tuning-panel.ts). */
     #tune-button {
       position: fixed; top: 8px; right: 8px; z-index: 20;
@@ -152,6 +202,8 @@
   <div id="build"></div>
   <div id="hud"></div>
   <div id="camera-pad" hidden></div>
+  <button id="inventory-button" type="button" title="Inventory (I)">Inventory<kbd>I</kbd></button>
+  <div id="inventory" hidden></div>
   <button id="tune-button" type="button" title="Tuning (`)">Tune</button>
   <div id="tuning" hidden></div>
   <script type="module" src="/src/main.ts"></script>

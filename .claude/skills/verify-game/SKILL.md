@@ -52,6 +52,10 @@ Semicolon-separated, run in order:
 - `__game.replay(log)`: re-applies a log to the starting state. Determinism check:
   `JSON.stringify(__game.replay(__game.log)) === JSON.stringify(__game.state)` must be `true`.
 - `__game.dispatch(action)`: apply an action directly (all actions: `src/core/actions.ts`).
+- Inventory screen: `press:KeyI` (or the Inventory button) toggles it. Click items with
+  `eval:(document.querySelector('#inventory [data-item=medkit]').click(),1)`; the choices are
+  `.inv-choices [data-choice]` buttons (disabled when short of AP). Or dispatch `moveItem` /
+  `useMedkit` actions directly (see `src/core/actions.ts`).
 - Tuning panel: the backtick key (`press:Backquote`) or the Tune button toggles it. Each
   field row has `data-path` (e.g. `rules.weapons.pistol.damage`); set one by assigning the
   input's value and dispatching a `change` event. Tuning lives in `localStorage`

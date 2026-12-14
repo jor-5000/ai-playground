@@ -1,4 +1,5 @@
 import { assessAttack, distance, weaponsOf } from "./attack";
+import { addToPool, ammoItem, ammoSource, canHealSomeone, withSlot } from "./inventory";
 import { DIRS, samePos, type Pos } from "./grid";
 import { hasLineOfSight } from "./los";
 import { canStep, findPath, pathCost, reachable, stepCost } from "./path";
@@ -70,7 +71,8 @@ export function combatPath(state: GameState, unitId: string, to: Pos): Pos[] | n
   return findPath(state.map, state.rules.movement, u.pos, to, blockedFor(state, unitId));
 }
 
-function partyTurn(state: GameState, unitId: string): Unit | null {
+/** The party unit `unitId` when it may act now: the party's turn, and it is standing. */
+export function partyTurn(state: GameState, unitId: string): Unit | null {
   const c = state.combat;
   const u = unitById(state, unitId);
   if (!c || state.outcome || c.side !== "party" || !u || u.faction !== "party" || !isStanding(u)) return null;
@@ -92,11 +94,11 @@ function placeUnit(state: GameState, unitId: string, to: Pos, cost: number): Gam
   return spendAp(updateUnit(state, unitId, { pos: to }), unitId, cost);
 }
 
-function updateUnit(state: GameState, unitId: string, patch: Partial<Unit>): GameState {
+export function updateUnit(state: GameState, unitId: string, patch: Partial<Unit>): GameState {
   return { ...state, units: state.units.map((u) => (u.id === unitId ? { ...u, ...patch } : u)) };
 }
 
-function spendAp(state: GameState, unitId: string, cost: number): GameState {
+export function spendAp(state: GameState, unitId: string, cost: number): GameState {
   const c = state.combat!;
   return { ...state, combat: { ...c, ap: { ...c.ap, [unitId]: (c.ap[unitId] ?? 0) - cost } } };
 }
@@ -104,42 +106,67 @@ function spendAp(state: GameState, unitId: string, cost: number): GameState {
 // ---------------------------------------------------------------------------------------
 // Ammo and reloading
 
-/** Rounds available to reload `u`'s weapon: a hostile's own reserve, or the party's pool. */
+/**
+ * Rounds `u` has to reload its weapon from: a hostile's own reserve, or for the party the
+ * matching rounds in its quick slots plus the pool.
+ */
 export function spareRounds(state: GameState, u: Unit): number {
   const ammo = state.rules.weapons[u.weapon].ammo;
   if (ammo === null) return 0;
-  return u.reserve ?? state.ammo[ammo] ?? 0;
+  if (u.reserve !== null) return u.reserve;
+  const item = ammoItem(state.rules, ammo);
+  const inSlots = u.quick.reduce((n, s) => n + (s && s.item === item ? s.count : 0), 0);
+  return inSlots + state.pool.reduce((n, s) => n + (s.item === item ? s.count : 0), 0);
 }
 
-/** Whether `u` could reload now: a firearm not full, spare rounds, and the AP. */
+/** AP the next reload costs `u`: the reload, plus the pool cost when its rounds come from the pool. */
+export function reloadCost(state: GameState, u: Unit): number {
+  const fromPool = u.reserve === null && ammoSource(state, u)?.place.type === "pool";
+  return state.rules.combat.reloadAp + (fromPool ? state.rules.inventory.poolAp : 0);
+}
+
+/**
+ * Whether `u` could reload now: a firearm not full and spare rounds; in combat, also the AP.
+ * Outside combat, party members reload for free.
+ */
 export function canReload(state: GameState, u: Unit): boolean {
   const w = state.rules.weapons[u.weapon];
-  return (
-    w.ammo !== null && isStanding(u) && u.loaded < w.magazine && spareRounds(state, u) > 0 &&
-    apOf(state, u.id) >= state.rules.combat.reloadAp
-  );
+  if (w.ammo === null || !isStanding(u) || u.loaded >= w.magazine || spareRounds(state, u) === 0) return false;
+  return state.combat === null ? u.faction === "party" : apOf(state, u.id) >= reloadCost(state, u);
 }
 
+/** Tops the magazine up from one source: a hostile's reserve, or the party's next ammo source. */
 function doReload(state: GameState, u: Unit, events: CombatEvent[]): GameState {
   const w = state.rules.weapons[u.weapon];
-  const rounds = Math.min(w.magazine - u.loaded, spareRounds(state, u));
-  let s = spendAp(state, u.id, state.rules.combat.reloadAp);
-  s = updateUnit(
-    s,
-    u.id,
-    u.reserve === null ? { loaded: u.loaded + rounds } : { loaded: u.loaded + rounds, reserve: u.reserve - rounds },
-  );
-  if (u.reserve === null && w.ammo !== null) {
-    s = { ...s, ammo: { ...s.ammo, [w.ammo]: (s.ammo[w.ammo] ?? 0) - rounds } };
+  const need = w.magazine - u.loaded;
+  let s = state.combat ? spendAp(state, u.id, reloadCost(state, u)) : state;
+  let rounds: number;
+  if (u.reserve !== null) {
+    rounds = Math.min(need, u.reserve);
+    s = updateUnit(s, u.id, { loaded: u.loaded + rounds, reserve: u.reserve - rounds });
+  } else {
+    const source = ammoSource(state, u)!;
+    rounds = Math.min(need, source.rounds);
+    const item = ammoItem(state.rules, w.ammo)!;
+    if (source.place.type === "quick") {
+      const left = source.rounds - rounds;
+      s = updateUnit(s, u.id, {
+        loaded: u.loaded + rounds,
+        quick: withSlot(u, source.place.slot, { item, count: left }),
+      });
+    } else {
+      s = updateUnit(s, u.id, { loaded: u.loaded + rounds });
+      s = { ...s, pool: addToPool(s.pool, item, -rounds) };
+    }
   }
   events.push({ type: "reload", unit: u.id, rounds });
   return s;
 }
 
-/** A party unit reloads its weapon. Anything invalid is ignored. */
+/** A party unit reloads its weapon: in its turn in combat, or any time while exploring. Anything invalid is ignored. */
 export function reloadUnit(state: GameState, unitId: string): GameState {
-  const u = partyTurn(state, unitId);
-  if (!u || !canReload(state, u)) return state;
+  const u = state.combat ? partyTurn(state, unitId) : unitById(state, unitId);
+  if (!u || u.faction !== "party" || !canReload(state, u)) return state;
   const events: CombatEvent[] = [];
   return settle(doReload(state, u, events), events);
 }
@@ -206,7 +233,7 @@ function removeHostile(state: GameState, h: Unit): GameState {
  * fled, subdued or surrendered; knocked-out party members get up on 1 HP), defeat when the
  * whole party is down.
  */
-function settle(state: GameState, events: CombatEvent[]): GameState {
+export function settle(state: GameState, events: CombatEvent[]): GameState {
   if (!state.combat) return { ...state, events };
   if (partyUnits(state).every((u) => !isStanding(u))) {
     return { ...state, outcome: "defeat", events: [...events, { type: "defeat" }] };
@@ -222,7 +249,7 @@ function settle(state: GameState, events: CombatEvent[]): GameState {
 }
 
 /** Something a unit could do right now. Grows as combat does (items, ...). */
-export type CombatOption = "move" | "attack" | "reload";
+export type CombatOption = "move" | "attack" | "reload" | "heal";
 
 /**
  * What the unit can still do this turn with the AP it has left. Empty means it is done:
@@ -243,6 +270,7 @@ export function combatOptions(state: GameState, unitId: string): CombatOption[] 
   if (canMove) options.push("move");
   if (state.units.some((t) => weaponsOf(state.rules, u).some((w) => canAttack(state, u, t, w)))) options.push("attack");
   if (canReload(state, u)) options.push("reload");
+  if (canHealSomeone(state, u)) options.push("heal");
   return options;
 }
 

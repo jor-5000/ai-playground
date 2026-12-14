@@ -15,10 +15,10 @@ const UNITS: ScenarioDef["units"] = [
   { marker: "d", id: "dog", name: "Dog", faction: "hostile", kind: "dog" },
 ];
 
-function fight(layout: string[], ammo: ScenarioDef["ammo"] = { "9mm": 12, rifle: 10 }): GameState {
+function fight(layout: string[], pool: ScenarioDef["pool"] = { "ammo-9mm": 12, "ammo-rifle": 10 }): GameState {
   const used = layout.join("");
   return startCombat(
-    buildState({ id: "t", title: "t", layout, units: UNITS.filter((u) => used.includes(u.marker)), ammo }),
+    buildState({ id: "t", title: "t", layout, units: UNITS.filter((u) => used.includes(u.marker)), pool }),
   );
 }
 
@@ -44,13 +44,13 @@ describe("ammo and reloading", () => {
     expect(apply(s1, attack("lead", "gun"))).toBe(s1);
   });
 
-  it("reloading costs AP and fills the magazine from the party's ammo", () => {
-    const s0 = patch(fight(["1.......g."], { "9mm": 4 }), "lead", { loaded: 1 });
+  it("reloading from the pool costs the reload plus the pool AP, and fills the magazine", () => {
+    const s0 = patch(fight(["1.......g."], { "ammo-9mm": 4 }), "lead", { loaded: 1 });
     expect(combatOptions(s0, "lead")).toContain("reload");
     const s1 = apply(s0, reload("lead"));
-    expect(apOf(s1, "lead")).toBe(R.kinds.human.maxAp - R.combat.reloadAp);
+    expect(apOf(s1, "lead")).toBe(R.kinds.human.maxAp - R.combat.reloadAp - R.inventory.poolAp);
     expect(u(s1, "lead").loaded).toBe(5); // only 4 spare rounds
-    expect(s1.ammo["9mm"]).toBe(0);
+    expect(s1.pool).toEqual([]);
     expect(s1.events).toEqual([{ type: "reload", unit: "lead", rounds: 4 }]);
     expect(apply(s1, reload("lead"))).toBe(s1); // nothing left to load
   });
@@ -66,7 +66,10 @@ describe("ammo and reloading", () => {
   it("each party member's gun draws on its own ammo type", () => {
     const s0 = patch(patch(fight(["12......g."]), "lead", { loaded: 0 }), "rifle", { loaded: 0 });
     const s1 = run(s0, [reload("lead"), reload("rifle")]);
-    expect(s1.ammo).toEqual({ "9mm": 12 - R.weapons.pistol.magazine, rifle: 10 - R.weapons.rifle.magazine });
+    expect(s1.pool).toEqual([
+      { item: "ammo-9mm", count: 12 - R.weapons.pistol.magazine },
+      { item: "ammo-rifle", count: 10 - R.weapons.rifle.magazine },
+    ]);
   });
 
   it("a hostile reloads from its own reserve", () => {
@@ -75,7 +78,7 @@ describe("ammo and reloading", () => {
     expect(plan.steps[0]).toEqual({ type: "reload" });
     const s1 = run(s0, [{ type: "endTurn" }, { type: "enemyAct" }]);
     expect(u(s1, "gun").reserve).toBe(0);
-    expect(s1.ammo["9mm"]).toBe(12); // the party's ammo is untouched
+    expect(s1.pool[0]).toEqual({ item: "ammo-9mm", count: 12 }); // the party's ammo is untouched
   });
 });
 
@@ -173,7 +176,9 @@ describe("the firefight scenario", () => {
       if (R.weapons[x.weapon].ammo) expect(x.loaded).toBe(R.weapons[x.weapon].magazine);
     }
     expect(s.units.filter((x) => x.profile === "coward")).toHaveLength(1);
-    expect(s.ammo["9mm"]).toBeGreaterThan(0);
+    // Spare ammo in quick slots, so reloading costs what it did before the inventory.
+    expect(u(s, "lead").quick[0]).toEqual({ item: "ammo-9mm", count: 6 });
+    expect(u(s, "second").quick[0]).toEqual({ item: "ammo-rifle", count: 10 });
   });
 
   it("a whole fight plays out the same way on replay", () => {

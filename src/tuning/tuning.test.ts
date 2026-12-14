@@ -74,13 +74,13 @@ describe("resolving tuning for a scenario", () => {
   it("applies shared and per-scenario overrides, and drops what doesn't fit", () => {
     const r = resolve(firefight, {
       global: { rules: { weapons: { pistol: { damage: 5 } }, ai: { keepDistance: -1 } }, display: { walkMsPerTile: 120 } },
-      scenarios: { firefight: { party: { second: { weapon: "pistol" }, ghost: { maxHp: 3 } }, ammo: { rifle: 0 } } },
+      scenarios: { firefight: { party: { second: { weapon: "pistol" }, ghost: { maxHp: 3 } }, pool: { medkit: 0 } } },
     });
     expect(r.values.rules.weapons.pistol.damage).toBe(5);
     expect(r.values.rules.ai.keepDistance).toBe(R.ai.keepDistance);
     expect(r.values.display.walkMsPerTile).toBe(120);
     expect(r.values.scenario.party["second"]?.weapon).toBe("pistol");
-    expect(r.values.scenario.ammo.rifle).toBe(0);
+    expect(r.values.scenario.pool.medkit).toBe(0);
     expect(r.dropped).toEqual(["rules.ai.keepDistance: below the minimum 0", "scenario.party.ghost: unknown setting"]);
     // Another scenario shares the rules but not the party setup.
     const d = resolve(dogPack, withOverrides(NO_TUNING, firefight, r.overrides));
@@ -104,16 +104,16 @@ describe("resolving tuning for a scenario", () => {
 describe("browser storage", () => {
   it("round-trips through storage, keeping other scenarios", () => {
     const store = memory();
-    const t1 = withOverrides(NO_TUNING, firefight, { rules: { combat: { sightRange: 6 } }, scenario: { ammo: { "9mm": 30 } } });
+    const t1 = withOverrides(NO_TUNING, firefight, { rules: { combat: { sightRange: 6 } }, scenario: { pool: { "ammo-9mm": 30 } } });
     const t2 = withOverrides(t1, dogPack, { rules: { combat: { sightRange: 7 } } });
     writeTuning(store, t2);
     const { tuning, problem } = readTuning(store);
     expect(problem).toBeNull();
     expect(tuning).toEqual({
       global: { rules: { combat: { sightRange: 7 } } },
-      scenarios: { firefight: { ammo: { "9mm": 30 } } },
+      scenarios: { firefight: { pool: { "ammo-9mm": 30 } } },
     });
-    expect(resolve(firefight, tuning).values.scenario.ammo["9mm"]).toBe(30);
+    expect(resolve(firefight, tuning).values.scenario.pool["ammo-9mm"]).toBe(30);
   });
 
   it("clears the key once nothing is tuned", () => {

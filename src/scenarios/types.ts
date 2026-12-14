@@ -1,24 +1,27 @@
 import type { TileKind } from "../core/map";
-import { AMMO_TYPES, DEFAULT_RULES, type AmmoType, type Rules, type WeaponId } from "../core/rules";
-import type { GameState, Unit } from "../core/state";
+import { addToPool } from "../core/inventory";
+import { DEFAULT_RULES, ITEM_IDS, QUICK_SLOTS, type ItemId, type Rules, type WeaponId } from "../core/rules";
+import type { GameState, Stack, Unit } from "../core/state";
 
 type Defaulted =
-  | "pos" | "hp" | "maxHp" | "maxAp" | "weapon" | "loaded" | "reserve" | "condition" | "profile" | "pack";
+  | "pos" | "hp" | "maxHp" | "maxAp" | "weapon" | "loaded" | "reserve" | "quick" | "condition" | "profile" | "pack";
 
 /**
  * A unit placed on a scenario layout by its single-character marker. HP, AP and weapon
  * default by kind (`rules.kinds`), and firearms start loaded. Hostile dogs default to the `pack`
  * profile in one pack, hostile humans to `gunman`. `reserve` is a hostile's spare ammo
- * (default none); the party shares the scenario's `ammo` instead.
+ * (default none); the party reloads from its quick slots (`quick`, up to `QUICK_SLOTS`
+ * stacks) and the scenario's shared `pool` instead.
  */
 export type UnitDef = Omit<Unit, Defaulted> &
   Partial<Pick<Unit, "maxHp" | "weapon" | "profile" | "pack">> & {
     readonly marker: string;
     readonly reserve?: number;
+    readonly quick?: readonly Stack[];
   };
 
 function unitFromDef(def: UnitDef, pos: Unit["pos"], rules: Rules, setup: ScenarioSetup): Unit {
-  const { marker: _marker, ...u } = def;
+  const { marker: _marker, quick: _quick, ...u } = def;
   const base = rules.kinds[u.kind];
   const own = setup.party[u.id];
   const maxHp = own?.maxHp ?? u.maxHp ?? base.maxHp;
@@ -35,6 +38,7 @@ function unitFromDef(def: UnitDef, pos: Unit["pos"], rules: Rules, setup: Scenar
     weapon,
     loaded: rules.weapons[weapon].magazine,
     reserve: hostile ? (u.reserve ?? 0) : null,
+    quick: hostile ? [] : Array.from({ length: QUICK_SLOTS }, (_, i) => def.quick?.[i] ?? null),
     condition: "standing",
     profile: u.profile ?? (isPackDog ? "pack" : hostile && u.kind === "human" ? "gunman" : null),
     pack: u.pack ?? (isPackDog ? "pack" : null),
@@ -51,8 +55,8 @@ export interface ScenarioDef {
   readonly layout: readonly string[];
   /** Party units are listed in marching order; the first leads. */
   readonly units: readonly UnitDef[];
-  /** The party's spare ammo by type at the start. */
-  readonly ammo?: Readonly<Partial<Record<AmmoType, number>>>;
+  /** What the party's shared pool holds at the start (spec: Inventory). */
+  readonly pool?: Readonly<Partial<Record<ItemId, number>>>;
 }
 
 /** What a party member starts with in a scenario: tunable per character. */
@@ -63,12 +67,12 @@ export interface PartyStats {
 }
 
 /**
- * The scenario-specific starting numbers: each party member's stats and the party's spare
- * ammo. `scenarioSetup` gives the defaults; the tuning panel can override them.
+ * The scenario-specific starting numbers: each party member's stats and what the shared
+ * pool holds. `scenarioSetup` gives the defaults; the tuning panel can override them.
  */
 export interface ScenarioSetup {
   readonly party: Readonly<Record<string, PartyStats>>;
-  readonly ammo: Readonly<Record<AmmoType, number>>;
+  readonly pool: Readonly<Record<ItemId, number>>;
 }
 
 /** The setup a scenario starts with when nothing is tuned, under `rules`. */
@@ -79,15 +83,15 @@ export function scenarioSetup(def: ScenarioDef, rules: Rules = DEFAULT_RULES): S
     const base = rules.kinds[u.kind];
     party[u.id] = { maxHp: u.maxHp ?? base.maxHp, maxAp: base.maxAp, weapon: u.weapon ?? base.weapon };
   }
-  const ammo = Object.fromEntries(AMMO_TYPES.map((t) => [t, def.ammo?.[t] ?? 0])) as Record<AmmoType, number>;
-  return { party, ammo };
+  const pool = Object.fromEntries(ITEM_IDS.map((t) => [t, def.pool?.[t] ?? 0])) as Record<ItemId, number>;
+  return { party, pool };
 }
 
 const TILE_CHARS: Readonly<Record<string, TileKind>> = { "#": "wall", ".": "floor", "=": "low" };
 
 /**
  * Builds the starting game state from a scenario, under `rules`, with `setup` for the
- * party's stats and ammo. Throws on a malformed layout.
+ * party's stats and the pool. Throws on a malformed layout.
  */
 export function buildState(
   def: ScenarioDef,
@@ -131,7 +135,7 @@ export function buildState(
     destination: null,
     route: [],
     combat: null,
-    ammo: Object.fromEntries(Object.entries(setup.ammo).filter(([, n]) => n > 0)),
+    pool: ITEM_IDS.reduce<Stack[]>((pool, id) => addToPool(pool, id, Math.max(0, setup.pool[id] ?? 0)), []),
     outcome: null,
     events: [],
   };

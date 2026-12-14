@@ -28,8 +28,9 @@ const SECTIONS: readonly { readonly title: string; readonly paths: readonly Path
   { title: "Combat", paths: [["rules", "combat"]] },
   { title: "Weapons", paths: [["rules", "weapons"]] },
   { title: "Units by kind", paths: [["rules", "kinds"]], note: "Enemies use these; so does the party unless set below." },
+  { title: "Items", paths: [["rules", "inventory"], ["rules", "items"]] },
   { title: "Enemy AI", paths: [["rules", "ai"]] },
-  { title: "This scenario", paths: [["scenario", "party"], ["scenario", "ammo"]] },
+  { title: "This scenario", paths: [["scenario", "party"], ["scenario", "pool"]] },
 ];
 
 const KIND_TITLES: Readonly<Record<string, string>> = { human: "Human", dog: "Dog" };
@@ -169,7 +170,7 @@ export class TuningPanel {
       for (const branch of section.paths) {
         const sub = getAt(values, branch);
         if (sub === undefined || sub === null || typeof sub !== "object") continue;
-        if (branch[1] === "ammo") box.insertAdjacentHTML("beforeend", "<h4>Party's spare ammo</h4>");
+        if (branch[1] === "pool") box.insertAdjacentHTML("beforeend", "<h4>Starting pool</h4>");
         let group = "";
         for (const { path: rel } of leaves(sub)) {
           const path = [...branch, ...rel];
@@ -187,7 +188,7 @@ export class TuningPanel {
   }
 
   private groupTitle(branch: Path, key: string, values: Tree, names: Readonly<Record<string, string>>): string {
-    if (branch[1] === "weapons") return String(getAt(values, ["rules", "weapons", key, "name"]) ?? key);
+    if (branch[1] === "weapons" || branch[1] === "items") return String(getAt(values, ["rules", branch[1], key, "name"]) ?? key);
     if (branch[1] === "kinds") return KIND_TITLES[key] ?? key;
     if (branch[1] === "party") return names[key] ?? key;
     return key;

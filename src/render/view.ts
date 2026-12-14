@@ -249,6 +249,10 @@ export class View {
         const u = state.units.find((x) => x.id === e.unit);
         if (u) note(u.pos, "Reload", COLORS.reload, at);
         at += HIT_GAP_MS;
+      } else if (e.type === "heal") {
+        const t = state.units.find((x) => x.id === e.target);
+        if (t) note(t.pos, `+${e.amount}`, COLORS.clear, at);
+        at += HIT_GAP_MS;
       } else if (e.type === "fled") {
         const ghost = this.ghosts.get(e.unit);
         const when = ghost ? ghost.fadeFrom : at;

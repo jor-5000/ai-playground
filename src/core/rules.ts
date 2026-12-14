@@ -24,6 +24,48 @@ export interface Weapon {
   readonly subdues: boolean;
 }
 
+/** What an item is, by what it does. Weights are in grams, so the rules stay in whole numbers. */
+interface ItemBase {
+  readonly name: string;
+  /** Grams per item (per round, for ammo). */
+  readonly weight: number;
+  /** How many fit in one quick-use slot; 0 for items that can't go in one. */
+  readonly slotMax: number;
+}
+
+/** A firearm, equipped in the weapon slot. */
+export interface WeaponItem extends ItemBase {
+  readonly kind: "weapon";
+  readonly weapon: WeaponId;
+}
+
+/** Rounds for firearms of one ammo type. */
+export interface AmmoItem extends ItemBase {
+  readonly kind: "ammo";
+  readonly ammo: AmmoType;
+}
+
+/** Restores HP to a standing party member: the user or one next to them. */
+export interface MedkitItem extends ItemBase {
+  readonly kind: "medkit";
+  readonly heal: number;
+  /** AP to use one in combat (plus the pool cost when it comes from the pool). */
+  readonly apCost: number;
+}
+
+export type ItemDef = WeaponItem | AmmoItem | MedkitItem;
+
+/** Everything the party can carry (spec: Inventory), each with what kind of item it is. */
+export interface ItemCatalogue {
+  readonly pistol: WeaponItem;
+  readonly rifle: WeaponItem;
+  readonly "ammo-9mm": AmmoItem;
+  readonly "ammo-rifle": AmmoItem;
+  readonly medkit: MedkitItem;
+}
+
+export type ItemId = keyof ItemCatalogue;
+
 /** What a kind of unit starts with, unless a scenario says otherwise. */
 export interface KindStats {
   readonly maxHp: number;
@@ -67,6 +109,14 @@ export interface Rules {
     readonly reloadAp: number;
   };
   readonly weapons: Readonly<Record<WeaponId, Weapon>>;
+  readonly items: ItemCatalogue;
+  readonly inventory: {
+    /**
+     * Extra AP for anything taken from (or put into) the shared pool mid-combat: equipping
+     * from it, reloading from it, using a medkit from it (spec: Inventory).
+     */
+    readonly poolAp: number;
+  };
   readonly kinds: Readonly<Record<UnitKind, KindStats>>;
   readonly ai: {
     /** Gunman: retreats once HP is at or below this share of its maximum. */
@@ -93,6 +143,14 @@ export const DEFAULT_RULES: Rules = {
     strike: { name: "Strike", apCost: 4, range: 1, damage: 3, melee: true, accuracy: 0, ammo: null, magazine: 0, subdues: true },
     bite: { name: "Bite", apCost: 4, range: 1, damage: 2, melee: true, accuracy: 0, ammo: null, magazine: 0, subdues: false },
   },
+  items: {
+    pistol: { kind: "weapon", name: "Pistol", weapon: "pistol", weight: 900, slotMax: 0 },
+    rifle: { kind: "weapon", name: "Rifle", weapon: "rifle", weight: 4000, slotMax: 0 },
+    "ammo-9mm": { kind: "ammo", name: "9mm rounds", ammo: "9mm", weight: 12, slotMax: 12 },
+    "ammo-rifle": { kind: "ammo", name: "Rifle rounds", ammo: "rifle", weight: 25, slotMax: 10 },
+    medkit: { kind: "medkit", name: "Medkit", heal: 5, apCost: 3, weight: 500, slotMax: 2 },
+  },
+  inventory: { poolAp: 5 },
   kinds: {
     human: { maxHp: 10, maxAp: 10, weapon: "pistol", melee: "strike" },
     // Faster than people, and three pistol hits to kill: with less of either, the party
@@ -104,3 +162,7 @@ export const DEFAULT_RULES: Rules = {
 
 export const WEAPON_IDS: readonly WeaponId[] = ["pistol", "rifle", "strike", "bite"];
 export const AMMO_TYPES: readonly AmmoType[] = ["9mm", "rifle"];
+/** Every item, in the order the inventory lists them. */
+export const ITEM_IDS: readonly ItemId[] = ["pistol", "rifle", "ammo-9mm", "ammo-rifle", "medkit"];
+/** Quick-use slots per character (spec: 2 or 3; decided 2). */
+export const QUICK_SLOTS = 2;

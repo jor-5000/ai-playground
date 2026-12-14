@@ -5,8 +5,10 @@ import type { WeaponId } from "./core/rules";
 import { samePos, type Pos } from "./core/grid";
 import { pathCost, reachable } from "./core/path";
 import { leader, unitAt, unitById, type GameState, type Unit } from "./core/state";
+import type { Place } from "./core/inventory";
 import { CameraPad } from "./render/camera-pad";
 import { Hud } from "./render/hud";
+import { InventoryScreen } from "./render/inventory-screen";
 import { TuningPanel } from "./render/tuning-panel";
 import { attackText, NO_PREVIEW, View, type AttackPreview, type OddsBadge, type Preview } from "./render/view";
 import { DEFAULT_SCENARIO, findScenario } from "./scenarios";
@@ -110,7 +112,8 @@ function keepSelectionUseful(): void {
 
 /** When no party unit can do anything more, end the turn (after the last move plays out). */
 function autoEndTurn(now: number): void {
-  if (state.combat?.side !== "party" || view.animating(now)) return;
+  // Not while the player is looking through the inventory: they may be about to use it.
+  if (state.combat?.side !== "party" || view.animating(now) || inventory.isOpen) return;
   if (state.party.some((id) => canAct(state, id))) {
     autoEndAt = null;
     return;
@@ -215,6 +218,7 @@ function frame(now: number): void {
     notice: notice && now >= notice.from && now < notice.until ? notice.text : null,
     gameOver: state.outcome === "defeat" && settled,
   });
+  inventory.update(state, state.combat ? selected : null);
   view.setBottomInset(hud.coveredBottom(), "hud");
   tuningPanel.setBottom(hud.coveredBottom());
   cameraPad.update(now);
@@ -282,8 +286,26 @@ const hud = new Hud(document.querySelector<HTMLElement>("#hud")!, {
   onSelect: select,
   onReload: (id) => reload(id),
   onSwitchWeapon: (id) => switchWeapon(id),
+  onOpenInventory: (place) => toggleInventory(true, place),
   onRestart: () => location.reload(),
 });
+const inventoryButton = document.querySelector<HTMLButtonElement>("#inventory-button")!;
+const inventory = new InventoryScreen(document.querySelector<HTMLElement>("#inventory")!, {
+  onAction: (a) => {
+    // In combat, wait for the last move to play out, like a click on the map.
+    if (state.combat && view.animating(performance.now())) return;
+    dispatch(a);
+  },
+  onClose: () => toggleInventory(false),
+});
+
+/** Opens or closes the inventory screen (optionally on the item at `place`). */
+function toggleInventory(open = !inventory.isOpen, place: Place | null = null): void {
+  inventory.show(open, place);
+  inventoryButton.classList.toggle("on", open);
+}
+inventoryButton.addEventListener("click", () => toggleInventory(true));
+
 const cameraPad = new CameraPad(document.querySelector<HTMLElement>("#camera-pad")!, view);
 
 /**
@@ -346,6 +368,16 @@ addEventListener("keydown", (e) => {
   }
   // Typing in the tuning panel (or using its buttons) isn't playing the game.
   if (target?.closest("#tuning")) return;
+  if (e.code === "KeyI") {
+    toggleInventory();
+    return;
+  }
+  if (e.code === "Escape" && inventory.isOpen) {
+    toggleInventory(false);
+    return;
+  }
+  // Space or Enter on a focused inventory button presses it; it doesn't end the turn.
+  if (target?.closest("#inventory") && (e.code === "Space" || e.code === "Enter")) return;
   if (e.code === "Space" || e.code === "Enter") {
     e.preventDefault();
     endTurn();

@@ -113,7 +113,41 @@ A debug drawer for adjusting the numbers while playing; changes persist in the b
       with their default and a reset, "Restart to apply", Reset all, a JSON tab.
 - [ ] Hide it from players (later, on request).
 
+### Milestone: `loot-pressure` (`?scenario=loot-pressure`)
+
+Decided with the user: two limits on weight (over capacity you're slowed; at a hard limit,
+1.5× capacity, nothing more can be picked up); ammo is an item like any other (reloading
+from a quick slot costs the normal AP, from the pool the pool AP on top); armor takes a fixed
+amount off each hit; defeated enemies leave what they carried as a container; the inventory
+screen works by clicking an item for its choices; the scenario is an abandoned clinic whose
+storeroom cache is about 1.6× capacity, with a rival scavenger crew arriving through the yard.
+
+**Checkpoint A: the inventory itself**
+
+- [x] Items as data (`rules.items`, weights in grams): pistol, rifle, two ammo types, medkit.
+- [x] Shared pool (`GameState.pool`); each party member has a weapon slot and 2 quick-use
+      slots (`Unit.quick`). `moveItem` moves items between them: free while exploring; in
+      combat only between the pool and the acting unit's own slots, for the pool AP.
+      Equipping a gun sends the old one to the pool with its rounds unloaded.
+- [x] Reloading draws from a quick slot first (normal AP), else the pool (pool AP on top);
+      free while exploring. Medkits (`useMedkit`) heal yourself or someone next to you.
+      `combatOptions` counts healing; moving items doesn't (it would stop auto-advance), so
+      the turn doesn't end by itself while the inventory screen is open.
+- [x] Inventory screen (I key or button; HUD quick-slot chips open it on that slot): pool,
+      each member's slots, carried weight; click an item for what can be done with it, with
+      the AP in combat.
+- [x] `dog-pack` and `firefight` play exactly as before (bot traces identical): the
+      firefight's spare ammo is in quick slots; one medkit in its pool.
+- [x] Tuning: item weights, slot sizes, medkit numbers, the pool AP, the starting pool.
+
+**Checkpoint B: the scenario**
+
+- [ ] Containers and a loot window; dropping items; defeated enemies leave theirs.
+- [ ] Capacity (per member, plus backpacks) and the two limits: slowed, then no pickups.
+- [ ] Armor (a slot; takes a fixed amount off each hit).
+- [ ] The clinic scenario.
+
 ## Later milestones
 
-One per remaining test scenario, in dependency order: `loot-pressure`, `knockout`,
+One per remaining test scenario, in dependency order: `knockout`,
 `checkpoint`, `teacher`, `recruit`, `chain`. Each is planned in detail when it starts.

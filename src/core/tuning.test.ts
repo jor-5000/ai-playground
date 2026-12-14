@@ -18,7 +18,7 @@ const UNITS: ScenarioDef["units"] = [
 
 function def(layout: string[]): ScenarioDef {
   const used = layout.join("");
-  return { id: "t", title: "t", layout, units: UNITS.filter((u) => used.includes(u.marker)), ammo: { "9mm": 12 } };
+  return { id: "t", title: "t", layout, units: UNITS.filter((u) => used.includes(u.marker)), pool: { "ammo-9mm": 12 } };
 }
 
 const u = (s: GameState, id: string): Unit => unitById(s, id)!;
@@ -91,29 +91,33 @@ describe("rules in the state", () => {
 });
 
 describe("scenario setup", () => {
-  it("defaults to the scenario's own loadout and ammo", () => {
+  it("defaults to the scenario's own loadout and pool", () => {
     const setup = scenarioSetup(findScenario("firefight")!);
     expect(setup.party).toEqual({
       lead: { maxHp: 10, maxAp: 10, weapon: "pistol" },
       second: { maxHp: 10, maxAp: 10, weapon: "rifle" },
       third: { maxHp: 10, maxAp: 10, weapon: "pistol" },
     });
-    expect(setup.ammo).toEqual({ "9mm": 12, rifle: 10 });
+    expect(setup.pool).toEqual({ pistol: 0, rifle: 0, "ammo-9mm": 0, "ammo-rifle": 0, medkit: 1 });
   });
 
-  it("sets each party member's HP, AP and weapon, and the party's ammo", () => {
+  it("sets each party member's HP, AP and weapon, and the pool", () => {
     const d = def(["12.g"]);
     const base = scenarioSetup(d);
     const s = startCombat(
       buildState(d, R, {
         party: { ...base.party, second: { maxHp: 15, maxAp: 12, weapon: "pistol" } },
-        ammo: { "9mm": 3, rifle: 7 },
+        pool: { pistol: 0, rifle: 1, "ammo-9mm": 3, "ammo-rifle": 7, medkit: 0 },
       }),
     );
     expect(u(s, "second")).toMatchObject({ hp: 15, maxHp: 15, maxAp: 12, weapon: "pistol", loaded: 6 });
     expect(apOf(s, "second")).toBe(12);
     expect(u(s, "lead")).toMatchObject({ maxHp: 10, maxAp: 10 });
     expect(u(s, "gun")).toMatchObject({ maxHp: 10, maxAp: 10 }); // enemies go by kind
-    expect(s.ammo).toEqual({ "9mm": 3, rifle: 7 });
+    expect(s.pool).toEqual([
+      { item: "rifle", count: 1 },
+      { item: "ammo-9mm", count: 3 },
+      { item: "ammo-rifle", count: 7 },
+    ]);
   });
 });

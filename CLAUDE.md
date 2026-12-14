@@ -41,12 +41,15 @@ Build order and progress: `docs/plan.md`.
   `actions.ts`, which lists every action. No randomness, clock, DOM or drawing in here.
   Exploring is `explore.ts` (real-time walking is a stream of `advance` actions the game
   loop dispatches); turn-based fights are `combat.ts` (attack resolution and the odds rating in `attack.ts`).
+  The inventory (shared pool, weapon and quick slots) is data in `inventory.ts`; the actions
+  that move and use items are in `items.ts`.
   An action's visible results (hits, misses, fled, victory) are in `state.events`, for the
   screen to play. Every tunable number is in `state.rules` (type and `DEFAULT_RULES` in
   `rules.ts`): read numbers from the state, never from `DEFAULT_RULES` directly. The
   `setRules` action changes them mid-game, so tuned games still replay exactly.
 - `src/render/`: the only code that knows screen coordinates. `view.ts` draws the canvas
   (camera, pointer → tile, animations); `hud.ts` is the DOM overlay for combat;
+  `inventory-screen.ts` is the inventory (I key);
   `camera-pad.ts` is the on-screen camera pad shown on touch devices when the map
   overflows; `tuning-panel.ts` is the debug tuning drawer. Flat top-down, solid-colour
   placeholders.
