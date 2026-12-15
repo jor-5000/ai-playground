@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inventory mock-up ideas</title>
+<meta name="claude:search" content="A checklist of one-sentence ideas for inventory screen mock-ups in a turn-based post-apocalyptic RPG. Each idea can be accepted or rejected with an optional reason, and a button asks Claude for twenty more ideas that avoid the rejected directions. Teal header band with a forty-slot progress bar, a list of idea rows with accept and reject buttons, and an archive of rejected ideas. A design brainstorm triage board.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#f4f3ef,#0e1716);--ink:light-dark(#141a19,#e7eeec);--muted:light-dark(#566160,#9aaba8);
+  --card:light-dark(#ffffff,#152321);--line:light-dark(#d9d7d0,#263533);
+  --band:light-dark(#0f6e6a,#0b4f4c);--band-ink:#f2fbf9;--slot:rgba(242,251,249,.22);
+  --yes:light-dark(#0f6e6a,#5fd0c6);--no:light-dark(#c8321f,#ff7a68);--no-soft:light-dark(#fbe7e3,#2a1714)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+header{background:var(--band);color:var(--band-ink);padding-block:clamp(24px,4vw,48px) 22px}
+.wrap{max-width:1000px;margin:0 auto}
+h1{font-weight:800;font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 10px}
+header p{margin:0;max-width:62ch;opacity:.9}
+.count{display:flex;align-items:baseline;gap:10px;margin-top:22px;flex-wrap:wrap}
+.count b{font-size:40px;line-height:1;font-weight:800}
+.slots{display:grid;grid-template-columns:repeat(40,minmax(0,1fr));gap:3px;margin-top:10px}
+.slots i{height:14px;border-radius:2px;background:var(--slot)}
+.slots i.on{background:var(--band-ink)}
+nav{display:flex;gap:6px;flex-wrap:wrap;padding-block:16px 6px}
+nav button,.act button,#gen{font:600 15px/1 Archivo,system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:2px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+nav button[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--bg)}
+button:focus-visible,textarea:focus-visible{outline:3px solid var(--yes);outline-offset:2px}
+#list{list-style:none;margin:0;padding:0 0 120px;display:flex;flex-direction:column;gap:8px}
+.row{background:var(--card);border:2px solid var(--line);border-radius:10px;padding:14px 16px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 14px;align-items:start}
+.row .tag{font:600 13px/1.9 Archivo,system-ui,sans-serif;color:var(--muted);white-space:nowrap}
+.row .txt{margin:0}
+.act{display:flex;gap:6px}
+.act .yes[aria-pressed=true]{background:var(--yes);border-color:var(--yes);color:var(--card)}
+.act .no[aria-pressed=true]{background:var(--no);border-color:var(--no);color:var(--card)}
+.row.accepted{border-color:var(--yes)}
+.row.rejected{border-color:var(--no);background:var(--no-soft)}
+.why{grid-column:2/4;display:none}
+.row.rejected .why{display:block}
+textarea{width:100%;font:16px/1.4 Archivo,system-ui,sans-serif;color:var(--ink);background:var(--card);border:2px solid var(--line);border-radius:8px;padding:8px 10px;resize:vertical;min-height:44px}
+.row.hide{display:none}
+@media(max-width:640px){.row{grid-template-columns:minmax(0,1fr)}.why{grid-column:1}.row .tag{line-height:1.2}}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:2px solid var(--line)}
+.bar .wrap{display:flex;gap:14px;align-items:center;padding-block:12px;flex-wrap:wrap}
+#gen{background:var(--band);border-color:var(--band);color:var(--band-ink);font-weight:800;padding:0 22px}
+#gen:disabled{opacity:.5;cursor:default}
+#status{color:var(--muted);flex:1 1 260px;margin:0}
+#status.err{color:var(--no)}
+.empty{padding:28px 0;color:var(--muted)}
+details{margin:8px 0 130px}
+summary{cursor:pointer;font-weight:800;min-height:44px;display:flex;align-items:center}
+#archive{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+#archive li{border-left:4px solid var(--no);padding:6px 12px;background:var(--card);border-radius:0 8px 8px 0}
+#archive .r{display:block;color:var(--muted);font-size:14px}
+@media(prefers-reduced-motion:no-preference){.row{transition:border-color .15s,background-color .15s}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <h1>Inventory mock-up ideas</h1>
+  <p>Accept the ideas worth a full mock-up and reject the rest, with a reason if you have one. Generate more archives the rejected ones and asks Claude for 20 new ideas that differ from everything here and steer clear of your reasons.</p>
+  <div class="count"><b id="n">0</b><span>of 40 accepted</span></div>
+  <div class="slots" id="slots" aria-hidden="true"></div>
+</div></header>
+
+<main class="band"><div class="wrap">
+  <nav aria-label="Filter">
+    <button type="button" id="f-all" data-f="all" aria-pressed="true">All</button>
+    <button type="button" id="f-open" data-f="open" aria-pressed="false">Undecided</button>
+    <button type="button" id="f-accepted" data-f="accepted" aria-pressed="false">Accepted</button>
+    <button type="button" id="f-rejected" data-f="rejected" aria-pressed="false">Rejected</button>
+  </nav>
+  <p class="empty" id="empty">Loading ideas…</p>
+  <ol id="list"></ol>
+  <details id="arch" hidden><summary>Archived rejections (<span id="an">0</span>)</summary><ul id="archive"></ul></details>
+</div></main>
+
+<div class="bar band"><div class="wrap">
+  <button type="button" id="gen" disabled>Generate more</button>
+  <p id="status" aria-live="polite">Connecting…</p>
+</div></div>
+
+<script>
+{
+const $ = (s) => document.querySelector(s);
+const list = $("#list"), archive = $("#archive"), statusEl = $("#status"), gen = $("#gen");
+const rows = new Map();      // id -> { el, data }
+const queues = new Map();    // id -> promise chain, one write at a time per document
+const timers = new Map();    // id -> debounce timer for the reason
+let db = null, sample = null, ideas = new Map(), filter = "all", busy = false;
+
+document.getElementById("slots").innerHTML = Array.from({ length: 40 }, () => "<i></i>").join("");
+
+const say = (text, err = false) => { statusEl.textContent = text; statusEl.classList.toggle("err", err); };
+const label = (d) => `Round ${d.round} · ${String(d.n).padStart(2, "0")}`;
+const order = (a, b) => a.round - b.round || a.n - b.n;
+
+function write(id, patch) {
+  const prev = queues.get(id) || Promise.resolve();
+  const next = prev.then(() => db.doc("ideas/" + id).update(patch)).catch((e) => say("Couldn't save: " + (e && e.message || e), true));
+  queues.set(id, next);
+  return next;
+}
+
+function makeRow(id) {
+  const li = document.createElement("li");
+  li.className = "row";
+  li.innerHTML = `<span class="tag"></span><p class="txt"></p>
+    <span class="act"><button type="button" class="yes" aria-pressed="false">Accept</button><button type="button" class="no" aria-pressed="false">Reject</button></span>
+    <div class="why"><textarea rows="1" placeholder="Why not? Optional: it steers the next ideas"></textarea></div>`;
+  li.querySelector("textarea").id = "why-" + id;
+  li.querySelector(".yes").addEventListener("click", () => decide(id, "accepted"));
+  li.querySelector(".no").addEventListener("click", () => decide(id, "rejected"));
+  const ta = li.querySelector("textarea");
+  ta.addEventListener("input", () => {
+    clearTimeout(timers.get(id));
+    timers.set(id, setTimeout(() => { timers.delete(id); write(id, { reason: ta.value }); }, 700));
+  });
+  ta.addEventListener("blur", () => {
+    if (!timers.has(id)) return;
+    clearTimeout(timers.get(id)); timers.delete(id);
+    write(id, { reason: ta.value });
+  });
+  return li;
+}
+
+function decide(id, status) {
+  const d = ideas.get(id);
+  if (!d) return;
+  const next = d.status === status ? "open" : status;   // clicking the active choice undoes it
+  ideas.set(id, { ...d, status: next });
+  paint(id);
+  counts();
+  write(id, { status: next });
+  if (next === "rejected") setTimeout(() => rows.get(id)?.el.querySelector("textarea").focus(), 0);
+}
+
+function paint(id) {
+  const d = ideas.get(id);
+  let r = rows.get(id);
+  if (!r) { r = { el: makeRow(id) }; rows.set(id, r); }
+  const el = r.el;
+  el.querySelector(".tag").textContent = label(d);
+  el.querySelector(".txt").textContent = d.text;
+  el.classList.toggle("accepted", d.status === "accepted");
+  el.classList.toggle("rejected", d.status === "rejected");
+  el.querySelector(".yes").setAttribute("aria-pressed", String(d.status === "accepted"));
+  el.querySelector(".no").setAttribute("aria-pressed", String(d.status === "rejected"));
+  const ta = el.querySelector("textarea");
+  if (document.activeElement !== ta && !timers.has(id) && ta.value !== (d.reason || "")) ta.value = d.reason || "";
+  el.classList.toggle("hide", filter !== "all" && d.status !== filter);
+}
+
+function counts() {
+  const all = [...ideas.values()];
+  const yes = all.filter((d) => d.status === "accepted").length;
+  $("#n").textContent = yes;
+  document.querySelectorAll("#slots i").forEach((s, i) => s.classList.toggle("on", i < yes));
+  const live = all.filter((d) => !d.archived);
+  const rej = live.filter((d) => d.status === "rejected").length;
+  const open = live.filter((d) => d.status === "open").length;
+  if (!busy && db) {
+    if (!sample) say(`${rej} rejected, ${open} undecided. To get more ideas, ask Claude in the chat: it reads your choices here.`);
+    else say(`${rej} rejected, ${open} undecided. Generate more archives the rejected ideas and adds 20 new ones.`);
+  }
+}
+
+function render(snapIdeas) {
+  ideas = snapIdeas;
+  const live = [...ideas.entries()].filter(([, d]) => !d.archived).sort((a, b) => order(a[1], b[1]));
+  const gone = [...ideas.entries()].filter(([, d]) => d.archived).sort((a, b) => order(a[1], b[1]));
+  for (const [id, r] of rows) if (!ideas.has(id) || ideas.get(id).archived) { r.el.remove(); rows.delete(id); }
+  // Insert in order, moving nothing that's already in place (keeps a focused field put).
+  let prev = null;
+  for (const [id] of live) {
+    paint(id);
+    const el = rows.get(id).el;
+    const want = prev ? prev.nextSibling : list.firstChild;
+    if (el !== want && !el.contains(document.activeElement)) list.insertBefore(el, want);
+    else if (!el.isConnected) list.insertBefore(el, want);
+    prev = el;
+  }
+  archive.innerHTML = gone.map(([, d]) => `<li>${esc(d.text)}<span class="r">${d.reason ? "Reason: " + esc(d.reason) : "No reason given"} · ${esc(label(d))}</span></li>`).join("");
+  $("#an").textContent = gone.length;
+  $("#arch").hidden = gone.length === 0;
+  $("#empty").hidden = live.length > 0;
+  if (live.length === 0) $("#empty").textContent = gone.length ? "Everything is archived. Generate more for a new round." : "No ideas yet. Ask Claude in the chat for the first 20.";
+  counts();
+}
+
+function esc(s) { return String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";"); }
+
+document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => {
+  filter = b.dataset.f;
+  document.querySelectorAll("nav button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  for (const id of rows.keys()) paint(id);
+}));
+
+const BRIEF = `The game: a 2D tile-based, turn-based tactical RPG for desktop browsers (mouse-driven; no touch or mobile). Setting: a fast, extremely deadly pandemic ended the world one or two decades ago; empty cities, disease from old corpses, no zombies; survivors are rebuilding small communities; enemies are other survivors and feral animals. The tone is quiet and sincere rather than grimdark.
+The inventory system the mock-ups must show:
+- A party of up to 3 (the protagonist plus 2 companions) shares ONE inventory pool.
+- Carrying capacity is the sum of each member's carry base plus backpacks. Over capacity the party is slowed (moves cost more AP in combat, slower walking while exploring). At a hard limit (1.5 times capacity) nothing more can be picked up. Weight is in kilograms; there is no spatial grid packing.
+- Each character has their own equipment slots outside the pool: a weapon, armor, and 2 quick-use slots.
+- In turn-based combat, items in quick-use slots cost normal AP; taking anything from the pool mid-combat costs a lot of extra AP (+5). Outside combat, moving items is free.
+- Items: firearms with magazines, ammo by type in stacks, medkits (heal a character or an adjacent ally), armor, backpacks, salvage, a light currency (local scrip) for barter later.
+- Loot comes from authored containers and from defeated enemies; items can be dropped. No random loot.
+Each mock-up will be a full-page HTML mock-up of the inventory screen with diagram bubbles and arrows pointing out its distinctive features.`;
+
+async function generate() {
+  if (!sample || !db || busy) return;
+  busy = true; gen.disabled = true;
+  try {
+    say("Reading every idea and decision…");
+    const snap = await db.collection("ideas").get();
+    const all = snap.docs.map((s) => ({ id: s.id, ...s.data() }));
+    const round = Math.max(0, ...all.map((d) => d.round || 0)) + 1;
+    const accepted = all.filter((d) => d.status === "accepted");
+    const rejected = all.filter((d) => d.status === "rejected");
+    const open = all.filter((d) => d.status === "open" && !d.archived);
+    const lines = (xs, withReason) => xs.map((d) => "- " + d.text + (withReason ? (d.reason ? "\n  Reason for rejecting: " + d.reason : "\n  (no reason given)") : "")).join("\n") || "- (none)";
+    const prompt = `You are a sharp, inventive game UI designer helping choose inventory screen designs for a game.
+
+${BRIEF}
+
+Ideas the designer ACCEPTED (they like these; new ideas must be clearly different from them, not variations):
+${lines(accepted)}
+
+Ideas still UNDECIDED (also off limits; don't repeat or vary them):
+${lines(open)}
+
+Ideas the designer REJECTED, with their reasons:
+${lines(rejected, true)}
+
+Write 20 NEW ideas for inventory mock-ups. Rules:
+1. Each idea is ONE sentence (at most 40 words) naming the mock-up's single most distinctive feature: a UI element, a way of interacting, a graphic, or a concept.
+2. Each must be clearly distinct from every idea above and from each other: different core mechanism, not a reskin.
+3. Read the rejection reasons as the designer's taste. Infer the general principles behind them and make sure none of the 20 would be rejected for the same reasons. If a reason rules out a whole direction, avoid the whole direction.
+4. Every idea must fit the inventory system described above (shared weight-based pool, per-character weapon, armor and 2 quick slots, costly pool access in combat).
+5. Go wide: vary between layout, interaction, visual metaphor, information design, and concept. Be specific and concrete, not generic.
+
+Reply with only a JSON array of 20 strings, one string per line, and nothing else.`;
+    let got = 0;
+    const res = await sample(prompt, {
+      modelTier: "complex",
+      onText: ({ text }) => {
+        const n = (text.match(/^\s*"/gm) || []).length;
+        if (n !== got) { got = n; say(`Writing new ideas… ${Math.min(n, 20)} of 20`); }
+        else if (!got) say("Thinking about your reasons…");
+      },
+    });
+    const m = res.text.match(/\[[\s\S]*\]/);
+    if (!m) throw new Error("Claude's answer wasn't a list of ideas. Try again.");
+    const seen = new Set(all.map((d) => d.text.trim().toLowerCase()));
+    const fresh = JSON.parse(m[0]).filter((t) => typeof t === "string" && t.trim().length > 15)
+      .map((t) => t.trim()).filter((t) => !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase())).slice(0, 20);
+    if (fresh.length === 0) throw new Error("No usable ideas came back. Try again.");
+    say(`Saving ${fresh.length} new ideas…`);
+    for (let i = 0; i < fresh.length; i++) {
+      const id = `r${round}-${String(i + 1).padStart(2, "0")}`;
+      await db.doc("ideas/" + id).set({ id, text: fresh[i], round, n: i + 1, status: "open", reason: "", archived: false });
+    }
+    for (const d of rejected.filter((d) => !d.archived)) await write(d.id, { archived: true });
+    busy = false;
+    say(`Round ${round}: ${fresh.length} new ideas added, ${rejected.filter((d) => !d.archived).length} rejected ones archived.`);
+  } catch (e) {
+    busy = false;
+    const code = e && e.code;
+    say(code === "not_granted" ? "This view can't ask Claude. Ask Claude in the chat to generate more instead."
+      : code === "rate_limited" ? "Too many requests just now. Wait a minute, then try again."
+      : "Generating failed: " + (e && e.message || e), true);
+  } finally {
+    gen.disabled = !sample;
+  }
+}
+gen.addEventListener("click", generate);
+
+(async () => {
+  const c = window.claude;
+  db = c ? await c.use("db") : null;
+  if (!db) { $("#empty").textContent = "Open this page on claude.ai to see and save the ideas."; say("Not connected: decisions can't be saved here.", true); return; }
+  const late = setTimeout(() => say("The ideas can't be reached yet. They'll appear when the connection returns.", true), 10000);
+  db.collection("ideas").onSnapshot((snap) => {
+    if (!snap.metadata.fromCache) clearTimeout(late);
+    const m = new Map();
+    for (const s of snap.docs) m.set(s.id, { ...s.data() });
+    render(m);
+  }, (e) => { clearTimeout(late); say("Lost the connection to the saved ideas (" + e.code + "). Reload to try again.", true); });
+  sample = await c.use("sample");
+  gen.disabled = !sample;
+  counts();
+})();
+}
+</script>
+</body>
+</html>

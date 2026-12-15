@@ -65,6 +65,8 @@ Build order and progress: `docs/plan.md`.
 - `src/main.ts`: the entry; starts the scenario in the URL or shows the menu.
   `src/game.ts`: game loop, input (and the input-only combat selection), paces the enemy
   turn, `window.__game` debug handle.
+- `mockups/`: design explorations (HTML pages published as claude.ai artifacts), not part of
+  the game build. See the README in each folder.
 - Unit tests sit next to the code (`*.test.ts`, Vitest). Numbers that stand in for
   parked design decisions are marked `PLACEHOLDER`.
 
